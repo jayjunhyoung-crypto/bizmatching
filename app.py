@@ -3899,6 +3899,7 @@ def companies_page():
                       format_func=lambda o: f"{stage_text(o) if kind == 'startup' else (o or T('pf_type_none'))} "
                                             f"{pcount.get(o, 0)}")
 
+    st.space("small")   # room for the list's toolbar, which shows above it on hover
     view = base
     ql = (q or "").strip().lower()
     if ql:
