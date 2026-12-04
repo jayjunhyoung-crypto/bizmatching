@@ -1,20 +1,22 @@
-# BizMatch
+# Cohort
 
 A web app for running accelerator programs: each program's stages and deadlines, its startups, intake
-interviews, results and KPIs, and the proposal, interim and final reports as 한글 (.hwpx) files. It also builds
-optimal, conflict-free 1:1 business matching schedules (startup × investor / corporate speed meetings) with
-Google OR-Tools CP-SAT. It runs on Streamlit.
+interviews, results and KPIs, and the proposal, interim and final reports as 한글 (.hwpx) files. A company
+directory keeps every startup's profile (business, funding stage and rounds, contacts) and turns it into 한글
+booklets and one-page profiles. It also builds optimal, conflict-free 1:1 business matching schedules
+(startup × investor / corporate speed meetings) with Google OR-Tools CP-SAT. It runs on Streamlit.
 
 ```
-bizmatch/
+bizmatching/
 ├── app.py                 # pages, company directory, business matching (CP-SAT model, board, Excel export)
 ├── programs.py            # Programs page: stages, startups, intake, KPIs and outcomes, documents
-├── docgen.py              # document sections built from the data, Markdown -> .hwpx (한글)
+├── company.py             # company fields, profile layout and investment stages
+├── docgen.py              # documents from the data (reports, intake, company booklet), Markdown -> .hwpx (한글)
 ├── ai.py                  # optional AI drafts (Claude API)
 ├── store.py               # team workspace database (events, directory, program documents)
 ├── i18n.py                # English and Korean text
 ├── board/ summary/ local/ # browser components: matching board, summary, browser backup
-├── static/                # Pretendard font (SIL Open Font License) and the BizMatch logo
+├── static/                # Pretendard font (SIL Open Font License) and the Cohort logo
 ├── requirements.txt
 └── .streamlit/config.toml # theme, font, upload limit
 ```
@@ -81,10 +83,27 @@ All of it lives in `.streamlit/config.toml` under `[theme]`.
 
 The other two pages in the top bar.
 
-1. **Companies** is the team's directory: one row per startup and per partner (investor, corporate, agency).
-   Startups keep Company (EN), Company (KR), CEO and CEO (EN), email, phone, website, tags, a one-liner,
-   founded year, stage, employees, presenter, booth, deck link and notes. Partners keep organisation, contact,
-   title, email, phone, type, country, the domains they prefer, only meet or exclude, website and notes.
+1. **Companies** is the team's directory: one entry per startup and per partner (investor, corporate, agency).
+   * A startup's profile has five parts. **Basics**: Company (EN) and (KR), CEO and CEO (EN), founded, employees,
+     location, business registration number, website. **Business**: one-liner, sector tags, about the company,
+     products and services, overseas markets, patents and certifications. **Funding**: stage, total raised,
+     latest round, revenue, investors, fundraising plan. **Contact and events**: contact person, email, phone,
+     presenter, booth, deck link. **Notes**, plus any field you add under **Fields**.
+   * **Funding stage** is one of Bootstrapped (미투자), Pre-seed, Seed, Pre-A, Series A, Series B, Series C+,
+     Pre-IPO and IPO. However a sheet writes it (`프리시드`, `pre seed`, `시리즈A`, `Series-A`, `엔젤`), it is
+     matched to these when imported or typed; anything else (for example `TIPS`) is kept as written.
+   * The page shows filters (search in every field, sector tags, stage chips with counts), the list on the
+     left and the picked company's profile on the right. Every field is edited in place and saved as you type.
+     **History** lists the programs the startup took part in (intake, meetings, outcomes) and its business
+     matching meetings. **Table** shows every field of every company in one sheet for bulk edits.
+   * **한글 소개서** on a profile downloads that company on one page (overview table, business, funding,
+     contact, programs). **Export → Company booklet** builds one 한글 file from the companies on screen: a summary
+     table (sector, stage, CEO), the stage and sector mix, then a profile of each. Contact details are left out
+     unless you tick them. A program's **Startups** tab gives the same booklet for its startups, and interim
+     and final reports list each startup's stage.
+   * Renaming a startup in its profile renames it in every program too, and its intake interview moves with it.
+     In the team workspace two people can edit the directory at the same time: their changes are merged field by
+     field, and when both changed the same field the first one stays and the second person sees a note.
    * Add your own fields under **Fields** (for example Investment ask or Patent).
    * **Paste or upload** takes cells copied from Google Sheets or Excel, or a CSV/XLSX file, with Korean or
      English headers. Each column is matched to a field automatically and you can change the match. "Add new
@@ -94,17 +113,17 @@ The other two pages in the top bar.
      import** box lets you pick a different tab, or several tabs with the same columns to combine them. When a
      second tab clearly holds the other list (for example "투자자 리스트"), it is prepared on that side too. The
      participant uploads in Business matching work the same way.
-   * Search looks in every field. **Download Excel** gives both lists as one workbook.
-   * **Company profile** shows one company on a card, plus every meeting it has in business matching
-     (the open event, and in the team workspace every saved event).
+   * **Export → Download Excel** gives both lists as one workbook.
 2. **Business matching** is the scheduler below. In an event's participant tables, **📇 From companies**
    adds companies from the directory (English name, tags, presenter or CEO; for partners the contact, type and
    domain rules), and **Refresh details** updates the ones already in the event after you edit the directory.
 
 In the team workspace the directory is shared and saved automatically (table `bm_directory`). In personal
-mode the app keeps a copy of the event and the directory in your browser after every change, so a refresh or a
-closed tab loses nothing (it is per browser, so use **Save project** or the team workspace to move work to
-another computer). Paste imports never drop a column: a header the app does not know becomes a new field.
+mode the app keeps a copy of everything (programs, interviews, reports, the directory and the event) in your
+browser after every change, so a refresh or a closed tab loses nothing. It is per browser: **Data** at the
+bottom of every page says where your work is kept, downloads a full backup and restores one, so you can move
+work to another computer or keep a copy. Paste imports never drop a column: a header the app does not know
+becomes a new field.
 
 ## What it does
 
@@ -191,7 +210,7 @@ Common header names such as `Startup Name`, `Company`, `Sector`, `Cutoff`, `From
 You need Python 3.10 to 3.13.
 
 ```bash
-cd bizmatch
+cd bizmatching
 python3 -m venv .venv
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
 pip install -r requirements.txt

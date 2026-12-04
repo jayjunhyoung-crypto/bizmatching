@@ -9,6 +9,8 @@ import io
 from collections import Counter
 from datetime import date
 
+import company
+
 L = {  # (ko, en)
     "name": ("사업명", "Program"), "client": ("발주처", "Client"), "period": ("사업기간", "Period"),
     "startups": ("참가기업", "Startups"), "lead": ("수행", "Run by"), "goal": ("사업 목적", "Objective"),
@@ -41,6 +43,14 @@ L = {  # (ko, en)
     "q_amount": ("금액", "Amount"), "subtotal": ("소계", "Subtotal"), "vat": ("부가세 (10%)", "VAT (10%)"),
     "total": ("합계", "Total"), "budget_text": ("총 사업비", "Total budget"), "no_quote": ("견적 항목 없음", "No quote items yet"),
     "pm": ("PM", "PM"), "team": ("팀원", "Team"), "owner": ("담당", "Owner"), "by_stage": ("단계별 담당", "Owners by stage"),
+    "invest": ("투자 단계", "Funding stage"), "content": ("내용", "Details"), "no": ("No", "No"),
+    "co_status": ("참가기업 현황", "Companies at a glance"), "co_each": ("기업별 소개", "Company profiles"),
+    "co_total": ("총 {n}개사 ({a} 기준)", "{n} companies (as of {a})"),
+    "co_overview": ("기업 개요", "Company overview"), "co_business": ("사업 소개", "Business"),
+    "co_invest": ("투자 현황", "Funding"), "co_programs": ("프로그램 참여", "Programs"),
+    "co_contact": ("담당자 연락처", "Contact"), "meet_n": ("비즈매칭 미팅 {n}건 (완료 {d}건)", "{n} business meetings ({d} done)"),
+    "intake_done": ("Intake 인터뷰 완료", "Intake interview done"), "outcome_list": ("성과", "Outcomes"),
+    "booklet": ("참가기업 소개 자료", "Company booklet"),
 }
 
 CURRENCY = {"KRW": ("원", "KRW"), "USD": ("USD", "USD"), "SGD": ("SGD", "SGD")}
@@ -169,6 +179,9 @@ def build_section(key: str, c: dict) -> str:
             lines.append(f"- {tr('startups', lg)} : {tr('count_co', lg, n=len(c['startups']))}")
         if top:
             lines.append(f"  - {tr('fields', lg)} : {esc(top)}")
+        dist = stage_line([s.get("stage") for s in c["startups"]], lg)
+        if dist:
+            lines.append(f"  - {tr('invest', lg)} : {esc(dist)}")
         if p.get("pm") or p.get("team"):
             lines.append(f"- {tr('lead', lg)} : {esc(', '.join(x for x in (p.get('pm'), p.get('team')) if x))}")
         if p.get("summary") and c.get("kind") != "proposal":   # the proposal has its own background section
@@ -202,11 +215,12 @@ def build_section(key: str, c: dict) -> str:
         for s in c["startups"]:
             ms = c["matching"]["startups"].get(s["key"], {})
             outs = [o for o in c["outcomes"] if o.get("startup_key") == s["key"]]
-            rows.append([s["name"], s.get("tags"), tr("done_intake" if c["intake"].get(s["key"], {}).get("status") == "done" else "todo_intake", lg),
+            rows.append([s["name"], s.get("tags"), company.stage_label(s.get("stage") or "", lg),
+                         tr("done_intake" if c["intake"].get(s["key"], {}).get("status") == "done" else "todo_intake", lg),
                          f"{ms.get('done', 0)}/{ms.get('total', 0)}",
                          ", ".join(f"{o.get('type_label')} ({o.get('partner')})" for o in outs[:3])])
-        return md_table([tr("company", lg), tr("fields", lg), tr("intake", lg), f"{tr('meet', lg)} ({tr('done', lg)})",
-                         tr("outcome", lg)], rows)
+        return md_table([tr("company", lg), tr("fields", lg), tr("invest", lg), tr("intake", lg),
+                         f"{tr('meet', lg)} ({tr('done', lg)})", tr("outcome", lg)], rows)
     if key == "next":
         rest = [s for s in c["stages"] if s.get("status") != "done"]
         if not rest:
@@ -286,8 +300,9 @@ def intake_markdown(startup: dict, rec: dict, questions: list[dict], lang: str, 
     lg = lang
     out = [f"{h} {esc(startup.get('name'))}" + (f" ({esc(startup.get('kr'))})" if startup.get("kr") else ""), ""]
     out += [f"{h}# {tr('info', lg)}", "",
-            md_table([tr("company", lg), tr("kr", lg), tr("ceo", lg), tr("fields", lg), tr("web", lg)],
-                     [[startup.get("name"), startup.get("kr"), startup.get("ceo"), startup.get("tags"), startup.get("web")]]), ""]
+            md_table([tr("company", lg), tr("kr", lg), tr("ceo", lg), tr("fields", lg), tr("invest", lg), tr("web", lg)],
+                     [[startup.get("name"), startup.get("kr"), startup.get("ceo"), startup.get("tags"),
+                       company.stage_label(startup.get("stage") or "", lg), startup.get("web")]]), ""]
     out += [f"{h}# {tr('overview_i', lg)}", "",
             f"- {tr('i_date', lg)} : {kdate(rec.get('date')) or '-'}",
             f"- {tr('i_by', lg)} : {esc(rec.get('interviewer')) or '-'}",
@@ -305,6 +320,138 @@ def intake_markdown(startup: dict, rec: dict, questions: list[dict], lang: str, 
             out.append(f"  - {tr('no_answer', lg)}")
     if (rec.get("notes") or "").strip():
         out += ["", f"{h}# {tr('memo', lg)}", ""] + [f"- {esc(x)}" for x in rec["notes"].splitlines() if x.strip()]
+    return "\n".join(out) + "\n"
+
+
+# ---------------------------------------------------------------- company documents (from the directory)
+def stage_line(values, lg: str) -> str:
+    """'Seed 12, Pre-A 6, Series A 3' (earliest first; blanks left out)."""
+    return ", ".join(f"{company.stage_label(k, lg)} {v}" for k, v in company.stage_counts(values) if k)
+
+
+DOC_LABEL = {"Tags": ("분야", "Sectors"), "Deck": ("소개 자료", "Deck")}   # wording for documents
+
+
+def _lab(field: str, lg: str) -> str:
+    if field in DOC_LABEL:
+        return DOC_LABEL[field][0 if lg == "ko" else 1]
+    from i18n import DIR_LABELS
+    return DIR_LABELS.get(lg, {}).get(field) or DIR_LABELS["en"].get(field) or field
+
+
+def co_name(r: dict) -> str:
+    en, kr = str(r.get("Company (EN)") or "").strip(), str(r.get("Company (KR)") or "").strip()
+    if en and kr and en.lower() != kr.lower():
+        return f"{en} ({kr})"
+    return en or kr or "?"
+
+
+def co_ceo(r: dict) -> str:
+    ko, en = str(r.get("CEO") or "").strip(), str(r.get("CEO (EN)") or "").strip()
+    return f"{ko} ({en})" if ko and en and ko != en else (ko or en)
+
+
+FACTS = ["CEO", "Founded", "Location", "Employees", "Website", "Tags", "Stage", "Raised", "Last round", "Revenue",
+         "Biz No."]
+CONTACT_FACTS = ["Contact", "Email", "Phone"]
+INVEST = ("Stage", "Raised", "Last round")
+
+
+def co_facts(r: dict, lg: str, contacts: bool = False, invest: bool = True) -> list[tuple[str, str]]:
+    out = []
+    for f in FACTS + (CONTACT_FACTS if contacts else []):
+        if not invest and f in INVEST:
+            continue
+        v = co_ceo(r) if f == "CEO" else str(r.get(f) or "").strip()
+        if f == "Stage":
+            v = company.stage_label(v, lg)
+        if v:
+            out.append((_lab(f, lg), " ".join(v.split())))
+    return out
+
+
+def fact_table(pairs: list[tuple[str, str]], lg: str) -> str:
+    """Two facts per row: 구분 | 내용 | 구분 | 내용."""
+    rows = []
+    for i in range(0, len(pairs), 2):
+        a, b = pairs[i], pairs[i + 1] if i + 1 < len(pairs) else ("", "")
+        rows.append([a[0], a[1], b[0], b[1]])
+    return md_table([tr("q_cat", lg), tr("content", lg), tr("q_cat", lg), tr("content", lg)], rows, blank=" ")
+
+
+def co_text(r: dict, lg: str, fields: list[str]) -> str:
+    """Labelled bullets; a longer text goes under its label, one line per paragraph."""
+    out = []
+    for f in fields:
+        v = str(r.get(f) or "").strip()
+        if f == "Stage":
+            v = company.stage_label(v, lg)
+        lines = [x.strip(" -•·□") for x in v.splitlines() if x.strip(" -•·□")]
+        if not lines:
+            continue
+        if len(lines) == 1 and len(lines[0]) <= 80:
+            out.append(f"- {_lab(f, lg)} : {esc(lines[0])}")
+        else:
+            out.append(f"- {_lab(f, lg)}")
+            out += [f"  - {esc(x)}" for x in lines]
+    return "\n".join(out)
+
+
+def company_booklet(rows: list[dict], lg: str, title: str = "", asof=None, contacts: bool = False) -> str:
+    """All companies in one document: a summary table, then one block per company."""
+    rows = [r for r in rows if co_name(r) != "?"]
+    out = [f"# {esc(title or tr('booklet', lg))}", "", f"## {tr('co_status', lg)}", "",
+           f"- {tr('co_total', lg, n=len(rows), a=kdate(asof or date.today()))}"]
+    dist = stage_line([r.get("Stage") for r in rows], lg)
+    if dist:
+        out.append(f"  - {tr('invest', lg)} : {esc(dist)}")
+    tags = Counter(t for r in rows for t in company.tags_of(r.get("Tags")))
+    if tags:
+        out.append(f"  - {tr('fields', lg)} : {esc(', '.join(f'{k} {v}' for k, v in tags.most_common(8)))}")
+    out += ["", md_table([tr("no", lg), tr("company", lg), tr("fields", lg), tr("invest", lg), tr("ceo", lg)],
+                         [[i, co_name(r), r.get("Tags"), company.stage_label(r.get("Stage") or "", lg), co_ceo(r)]
+                          for i, r in enumerate(rows, 1)]), ""]
+    out += [f"## {tr('co_each', lg)}", ""]
+    for i, r in enumerate(rows, 1):
+        out += [f"### {i}. {esc(co_name(r))}", ""]
+        facts = co_facts(r, lg, contacts)
+        if facts:
+            out += [fact_table(facts, lg), ""]
+        text = co_text(r, lg, ["One-liner", "Description", "Product", "Raising"])
+        if text:
+            out += [text, ""]
+    return "\n".join(out) + "\n"
+
+
+def company_onepager(r: dict, lg: str, history: list[dict] | None = None, contacts: bool = True) -> str:
+    """One company: overview table, business, funding, contact and the programs it took part in."""
+    out = [f"# {esc(co_name(r))}", ""]
+    facts = co_facts(r, lg, contacts=False, invest=False)
+    out += [f"## {tr('co_overview', lg)}", "", fact_table(facts, lg) if facts else "-", ""]
+    biz = co_text(r, lg, ["One-liner", "Description", "Product", "Global", "IP"])
+    if biz:
+        out += [f"## {tr('co_business', lg)}", "", biz, ""]
+    inv = co_text(r, lg, ["Stage", "Raised", "Last round", "Investors", "Raising"])
+    if inv:
+        out += [f"## {tr('co_invest', lg)}", "", inv, ""]
+    if contacts:
+        con = co_text(r, lg, CONTACT_FACTS)
+        if con:
+            out += [f"## {tr('co_contact', lg)}", "", con, ""]
+    if history:
+        out += [f"## {tr('co_programs', lg)}", ""]
+        for h in history:
+            when = f"{kdate(h.get('start'))} ~ {kdate(h.get('end'))}".strip(" ~")
+            out.append(f"- {esc(h.get('name'))}" + (f" ({when})" if when else ""))
+            if h.get("intake") == "done":
+                out.append(f"  - {tr('intake_done', lg)}")
+            if h.get("meetings"):
+                out.append(f"  - {tr('meet_n', lg, n=h['meetings'], d=h.get('done', 0))}")
+            if h.get("outcomes"):
+                out.append(f"  - {tr('outcome_list', lg)} : " + esc(", ".join(
+                    f"{o.get('type')} ({o.get('partner')})" if o.get("partner") else str(o.get("type"))
+                    for o in h["outcomes"])))
+        out.append("")
     return "\n".join(out) + "\n"
 
 

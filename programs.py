@@ -18,6 +18,7 @@ import streamlit as st
 import streamlit.components.v1 as components
 
 import ai
+import company
 import docgen
 from i18n import lang
 
@@ -92,7 +93,11 @@ STR = {
     "go_companies": ("Open Companies", "회사 정보 열기"),
     "c_company": ("Company", "회사"), "c_kr": ("Korean name", "국문명"), "c_tags": ("Tags", "분야"),
     "c_intake": ("Intake", "Intake"), "c_meet": ("Meetings", "미팅"), "c_done": ("Done", "완료"),
-    "c_out": ("Outcomes", "성과"),
+    "c_out": ("Outcomes", "성과"), "c_stage": ("Stage", "투자 단계"),
+    "booklet_dl": ("Company booklet (한글)", "참가기업 소개 자료 (한글)"),
+    "booklet_help": ("These startups in one 한글 file: a summary table, then a profile of each, from Companies.",
+                     "이 프로그램 참가사를 한글 파일 하나로 받아요. 회사 정보의 내용으로 현황표와 기업별 소개를 만들어요."),
+    "by_stage": ("By funding stage", "투자 단계별"),
     "ik_none": ("Add startups to the program first (Startups tab).", "먼저 참가사 탭에서 스타트업을 넣어주세요."),
     "ik_pick": ("Startup", "스타트업"), "ik_progress": ("{d} of {n} interviews done", "{n}곳 중 {d}곳 인터뷰 완료"),
     "ik_date": ("Date", "일시"), "ik_by": ("Interviewer", "면담자"), "ik_with": ("Attendees (startup side)", "참석자 (스타트업)"),
@@ -783,15 +788,85 @@ def directory_startups() -> list[dict]:
 
 
 def startup_rows(d: dict) -> list[dict]:
-    """The program's startups with their directory details (names that left the directory are kept)."""
-    by = {norm(API["dir_name"]("startup", r)): r for r in directory_startups()}
+    """The program's startups with their directory details (names that left the directory are kept). A startup is
+    found by its English or Korean name, so renaming one of the two keeps the link."""
+    by = {}
+    for r in directory_startups():
+        for n in (r.get("Company (KR)"), r.get("Company (EN)"), API["dir_name"]("startup", r)):
+            if n:
+                by[norm(n)] = r
     out = []
     for n in d.get("startups") or []:
         r = by.get(norm(n), {})
         out.append({"key": norm(n), "name": n, "kr": r.get("Company (KR)", ""), "tags": r.get("Tags", ""),
                     "ceo": r.get("CEO", ""), "web": r.get("Website", ""), "stage": r.get("Stage", ""),
-                    "one_liner": r.get("One-liner", "")})
+                    "raised": r.get("Raised", ""), "one_liner": r.get("One-liner", ""),
+                    "row": dict(r) if r else {"Company (EN)": n}})
     return out
+
+
+def rename_startup(old: str, new: str) -> list[str]:
+    """A startup was renamed in Companies: follow the new name in every program (its startups and outcomes) and
+    move its intake interview, which is filed under the name. Returns the programs that changed."""
+    o = norm(old)
+    if not o or not norm(new) or o == norm(new):
+        return []
+    docs, done = Docs(), []
+    for r in docs.list("program"):
+        pid = r["id"]
+        for _ in range(3):   # a teammate may save the program at the same moment: read again and retry
+            d, ver, _m = docs.get("program", pid)
+            if d is None:
+                break
+            hit = [x for x in d.get("startups") or [] if norm(x) == o]
+            outs = [x for x in d.get("outcomes") or [] if norm(x.get("startup")) == o]
+            if not hit and not outs:
+                break
+            d["startups"] = [new if norm(x) == o else x for x in d.get("startups") or []]
+            for x in outs:
+                x["startup"] = new
+            if docs.put("program", pid, d, ver, "", d.get("name") or "") is None:
+                continue
+            done.append(d.get("name") or pid)
+            for x in hit:
+                ik, _v, _m2 = docs.get("intake", f"{pid}:{x}")
+                if ik is not None and docs.version("intake", f"{pid}:{new}") == 0:
+                    ik["startup"] = new
+                    if docs.put("intake", f"{pid}:{new}", ik, 0, pid, new) is not None:
+                        docs.archive("intake", f"{pid}:{x}")
+            mem = ss().get("ik_pick_mem") or {}
+            if norm(mem.get(pid)) == o:
+                mem[pid] = new
+            for slot in ("pg_w", "ik_w"):   # open copies start again from the renamed documents
+                w = ss().get(slot)
+                if isinstance(w, Working) and pid in (w.id, w.parent):
+                    ss().pop(slot, None)
+            break
+    ss()["_pg_cache"] = {}
+    return done
+
+
+def company_history(names: list[str]) -> list[dict]:
+    """The programs a startup took part in, with its interview, meetings and outcomes (for its profile)."""
+    keys = {norm(n) for n in names if n}
+    out = []
+    if not keys:
+        return out
+    for r in Docs().list("program", with_data=True):
+        d = r.get("data") or {}
+        hit = next((n for n in d.get("startups") or [] if norm(n) in keys), None)
+        if not hit:
+            continue
+        k = norm(hit)
+        ik = intake_map(r["id"]).get(k, {})
+        m = matching_for(d)["startups"].get(k, {}) if d.get("events") else {}
+        outs = [o for o in d.get("outcomes") or [] if norm(o.get("startup")) == k]
+        out.append({"id": r["id"], "name": d.get("name") or r.get("name") or "", "start": d.get("start"),
+                    "end": d.get("end"), "intake": ik.get("status") or "", "meetings": m.get("total", 0),
+                    "done": m.get("done", 0),
+                    "outcomes": [{"type": label_of(OUTCOMES, o.get("type") or "other"), "partner": o.get("partner") or "",
+                                  "date": o.get("date") or "", "amount": o.get("amount") or ""} for o in outs]})
+    return sorted(out, key=lambda x: str(x.get("start") or ""), reverse=True)
 
 
 def _cache() -> dict:
@@ -1236,16 +1311,26 @@ def tab_startups(pid: str, d: dict):
     match = matching_for(d)
     intakes = intake_map(pid)
     outs = d.get("outcomes") or []
+    srows = startup_rows(d)
     table = []
-    for s_ in startup_rows(d):
+    for s_ in srows:
         m = match["startups"].get(s_["key"], {})
-        table.append({T("c_company"): s_["name"], T("c_kr"): s_["kr"], T("c_tags"): s_["tags"],
+        table.append({T("c_company"): s_["name"], T("c_kr"): s_["kr"],
+                      T("c_stage"): company.stage_label(s_["stage"], lang()), T("c_tags"): company.tags_of(s_["tags"]),
                       T("c_intake"): "✅" if intakes.get(s_["key"], {}).get("status") == "done" else "·",
                       T("c_meet"): m.get("total", 0), T("c_done"): m.get("done", 0),
                       T("c_out"): sum(1 for o in outs if norm(o.get("startup")) == s_["key"])})
-    st.dataframe(pd.DataFrame(table), hide_index=True, width="stretch")
+    dist = docgen.stage_line([s_["stage"] for s_ in srows], lang())
+    if dist:
+        st.caption(f"{T('by_stage')} · {dist}")
+    st.dataframe(pd.DataFrame(table), hide_index=True, width="stretch", placeholder="")
+    bar = st.container(horizontal=True, vertical_alignment="center")
+    title = f"{d.get('name') or ''} {docgen.tr('booklet', lang())}".strip()
+    bar.download_button(T("booklet_dl"), deferred_hwpx(docgen.company_booklet([s_["row"] for s_ in srows], lang(), title)),
+                        fname(title), key=f"pg_bk_{pid}", mime=HWPX_MIME, icon=":material/description:",
+                        on_click="ignore", help=T("booklet_help"))
     if API.get("pages", {}).get("companies"):
-        st.page_link(API["pages"]["companies"], label=T("go_companies"), icon="📇")
+        bar.page_link(API["pages"]["companies"], label=T("go_companies"), icon=":material/apartment:")
 
 
 # ---------------------------------------------------------------- intake interviews
@@ -1327,6 +1412,8 @@ def tab_intake(pid: str, d: dict, g: int):
     if sug:
         with st.expander(T("ik_suggest")):
             fields = {"tags": "Tags", "stage": "Stage", "one_liner": "One-liner"}
+            if sug.get("stage"):
+                sug = {**sug, "stage": company.normalize_stage(sug["stage"])}
             for k_, col in fields.items():
                 if sug.get(k_):
                     st.checkbox(f"{col} → {sug[k_]}  ({T('ik_now', v=srow.get(k_) or '-')})", value=not srow.get(k_),
@@ -1425,7 +1512,7 @@ def ai_data(key: str, c: dict) -> dict:
     msum = {"events": m["events"], "total": m["total"], "by_status": m["by"], "partners": sorted(m["partners"])[:40]}
     kpis = [{k: v.get(k) for k in ("name", "target_s", "actual_s", "rate_s")} for v in c["kpis"]]
     if key == "overview":
-        base["startups"] = [{"name": s["name"], "tags": s["tags"]} for s in c["startups"]]
+        base["startups"] = [{"name": s["name"], "tags": s["tags"], "stage": s.get("stage") or ""} for s in c["startups"]]
     elif key in ("progress", "schedule"):
         base["stages"] = [{k: s.get(k) for k in ("name", "start", "due", "status_label", "owner", "note")} for s in c["stages"]]
     elif key == "plan":
@@ -1453,7 +1540,8 @@ def ai_data(key: str, c: dict) -> dict:
                                "partners": v["partners"][:10]} for v in m["startups"].values()]
         base["outcomes"] = [{k: o.get(k) for k in ("startup", "partner", "type_label")} for o in c["outcomes"]]
     elif key == "startups":
-        base["startups"] = [{"name": s["name"], "tags": s["tags"],
+        base["startups"] = [{"name": s["name"], "tags": s["tags"], "stage": s.get("stage") or "",
+                             "raised": s.get("raised") or "",
                              "intake_summary": (c["intake"].get(s["key"], {}).get("summary") or "")[:700],
                              "meetings": {k: m["startups"].get(s["key"], {}).get(k, 0) for k in ("total", "done", "noshow")},
                              "outcomes": [f"{o['type_label']} · {o.get('partner')}" for o in c["outcomes"] if o["startup_key"] == s["key"]]}

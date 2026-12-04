@@ -1,8 +1,9 @@
 """
-BizMatch Scheduler
-==================
-Generates optimal, conflict-free 1:1 business matching schedules
-(startup x investor/corporate speed meetings) with Streamlit + Google OR-Tools CP-SAT.
+Cohort
+======
+Accelerator programs in one place: program stages and deadlines, the company directory, intake interviews,
+KPIs, proposals and reports as 한글 (.hwpx) files, and optimal conflict-free 1:1 business matching schedules
+(startup x investor/corporate meetings, Google OR-Tools CP-SAT).
 
 Run locally:   streamlit run app.py
 """
@@ -12,10 +13,11 @@ import hashlib
 import io
 import json
 import math
+import os
 import uuid
 import re
 import time as _time
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import asdict, dataclass, field
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
@@ -25,11 +27,31 @@ import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
 import importlib
-import i18n as _i18n
-importlib.reload(_i18n)   # Streamlit Cloud reruns app.py after a push but can keep the old text module
-from i18n import COL_LABELS, DIR_LABELS, LANGS, SUMMARY_KO, T, lang
-from store import Store
-import programs
+
+
+def _fresh(names: tuple) -> None:
+    """Streamlit Cloud reruns app.py after a push but can keep its old copy of a module app.py imports: load a
+    module again when its file is newer than that copy, and then the modules after it, which use it."""
+    stale = False
+    for name in names:
+        mod = importlib.import_module(name)
+        try:
+            mt = os.path.getmtime(mod.__file__)
+        except (OSError, TypeError):
+            continue
+        if stale or getattr(mod, "_src_mtime", mt) != mt:
+            mod = importlib.reload(mod)
+            stale = True
+        mod._src_mtime = mt
+
+
+_fresh(("i18n", "company", "store", "docgen", "ai", "programs"))   # dependencies first
+
+from i18n import COL_LABELS, DIR_LABELS, LANGS, SUMMARY_KO, T, lang   # noqa: E402
+from store import Store   # noqa: E402
+import company   # noqa: E402
+import docgen   # noqa: E402
+import programs   # noqa: E402
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.cell.rich_text import CellRichText, TextBlock
@@ -43,7 +65,7 @@ from ortools.sat.python import cp_model
 # --------------------------------------------------------------------------------------
 # Constants
 # --------------------------------------------------------------------------------------
-APP_TITLE = "BizMatch"
+APP_TITLE = "Cohort"
 BRAND = Path(__file__).parent / "static" / "brand"
 LOCAL = components.declare_component("bizmatch_local", path=str(Path(__file__).parent / "local"))
 SUMMARY = components.declare_component("bizmatch_summary", path=str(Path(__file__).parent / "summary"))
@@ -2048,8 +2070,8 @@ def load_project(data: dict, live: bool = True) -> None:
         ss().pol_notes = data.get("pol_notes", {}) or {}
 
 
-def cb_project():
-    f = ss().get("up_project")
+def cb_project(key: str = "up_project"):
+    f = ss().get(key)
     if not f:
         return
     try:
@@ -2062,6 +2084,9 @@ def cb_project():
                     dir_load_doc(k, doc)
         if data.get("program_docs") and not store():
             ss().local_docs = data["program_docs"]
+            for k in ("pg_w", "ik_w", "rp_w", "pg_open", "_pg_cache", "pf_hist"):   # open documents start over
+                ss().pop(k, None)
+        ss().pf_gen = ss().get("pf_gen", 0) + 1
         ss().flash = ("success", T("f_loaded_project", f=f.name))
     except Exception as e:  # noqa: BLE001
         ss().flash = ("error", T("f_project_fail", e=e))
@@ -2620,7 +2645,7 @@ def setup_tab():
     if not store():   # in the team workspace, new events come from the New event menu instead
         a.button(T("load_sample"), on_click=cb_sample)
         b.button(T("start_blank"), on_click=cb_blank)
-    c.download_button(T("save_project"), project_json(), "bizmatch_project.json", "application/json")
+    c.download_button(T("save_project"), project_json(), "cohort_backup.json", "application/json")
     d.file_uploader(T("open_project"), type=["json"], key="up_project", on_change=cb_project,
                     label_visibility="collapsed")
 
@@ -2814,12 +2839,7 @@ def results_tab():
 # --------------------------------------------------------------------------------------
 # Company directory: the team's master list of startups and partners. Events pull from it.
 # --------------------------------------------------------------------------------------
-DIR_FIELDS = {
-    "startup": ["Company (EN)", "Company (KR)", "CEO", "CEO (EN)", "Email", "Phone", "Website", "Tags",
-                "One-liner", "Founded", "Stage", "Employees", "Presenter", "Booth", "Deck", "Notes"],
-    "partner": ["Organisation", "Contact", "Title", "Email", "Phone", "Type", "Country", "Prefers",
-                "Only meets", "Excludes", "Website", "Notes"],
-}
+DIR_FIELDS = {k: company.fields(k) for k in ("startup", "partner")}   # column order of tables and saved rows
 DIR_NAME = {"startup": "Company (EN)", "partner": "Organisation"}
 ST_KO = {"Scheduled": "예정", "Ongoing": "진행 중", "Done": "완료", "No-Show": "노쇼"}
 
@@ -2828,39 +2848,61 @@ def st_label(x: str) -> str:
     return ST_KO.get(x, x) if lang() == "ko" else x
 PAGES: dict = {}
 DIR_HELP = {"Company (EN)": "dir_h_name_en", "Tags": "dir_h_tags", "Presenter": "dir_h_presenter",
-            "Prefers": "h_prefer", "Only meets": "h_only", "Excludes": "h_excluded", "Type": "dir_h_type"}
-DIR_ALIASES = {  # (field, words that identify a header), checked in order; Korean and English
+            "Prefers": "h_prefer", "Only meets": "h_only", "Excludes": "h_excluded", "Type": "dir_h_type",
+            "Stage": "dir_h_stage"}
+DIR_ALIASES = {  # field -> words that identify its header (Korean and English). The match that ends furthest
+    # right in the header wins ('담당자 이메일' is an email), then the longer word ('대표자 영문' over '영문').
     "startup": [
-        ("CEO (EN)", ("대표자 영문", "대표 영문", "ceo (en)", "ceo en", "ceo english", "representative (en)")),
-        ("Company (EN)", ("영문", "english", "company (en)", "company name", "startup name", "startup", "company", "name")),
-        ("Company (KR)", ("국문", "회사명 (국문)", "기업명", "회사명", "한글")),
-        ("CEO", ("대표", "ceo", "founder", "representative")),
-        ("Email", ("mail", "메일")),
-        ("Phone", ("phone", "전화", "연락처", "mobile", "휴대")),
-        ("Website", ("website", "홈페이지", "웹사이트", "url", "web")),
-        ("Tags", ("tag", "domain", "sector", "industry", "분야", "업종", "카테고리", "category")),
-        ("One-liner", ("one-liner", "one liner", "한줄", "한 줄", "소개", "description", "summary", "pitch")),
-        ("Founded", ("found", "설립")),
-        ("Stage", ("stage", "단계", "round", "라운드")),
-        ("Employees", ("employee", "직원", "인원", "headcount")),
+        ("CEO (EN)", ("대표자 영문", "대표 영문", "대표자명 (영문)", "ceo (en)", "ceo en", "ceo english", "representative (en)")),
+        ("Company (EN)", ("영문", "english", "company (en)", "company name", "startup name", "startup", "company", "name",
+                          "영문명", "영문 회사명", "영문 기업명")),
+        ("Company (KR)", ("국문", "회사명 (국문)", "기업명", "회사명", "한글", "국문명", "한글명", "스타트업명", "기업 이름",
+                          "회사 이름", "스타트업 이름", "업체명", "참가기업", "참가 기업")),
+        ("CEO", ("대표", "ceo", "founder", "representative", "대표자", "대표자명")),
+        ("Email", ("mail", "메일", "이메일", "email", "e-mail")),
+        ("Phone", ("phone", "전화", "연락처", "mobile", "휴대", "tel", "휴대폰", "핸드폰", "휴대전화")),
+        ("Website", ("website", "홈페이지", "웹사이트", "url", "web", "사이트")),
+        ("Tags", ("tag", "domain", "sector", "industry", "분야", "업종", "카테고리", "category", "산업", "태그")),
+        ("One-liner", ("one-liner", "one liner", "한줄", "한 줄", "소개", "summary", "pitch", "슬로건", "tagline",
+                       "short description")),
+        ("Description", ("회사 소개", "회사소개", "기업 소개", "기업소개", "사업 소개", "사업소개", "상세 소개", "about",
+                         "overview", "description", "company description", "long description", "사업 내용", "사업내용")),
+        ("Product", ("제품", "서비스", "product", "service", "솔루션", "solution", "아이템", "주요 제품", "서비스 소개",
+                     "제품 소개", "아이템 소개", "솔루션 소개")),
+        ("Revenue", ("매출", "revenue", "sales", "turnover", "매출액")),
+        ("Global", ("해외", "global", "overseas", "export", "수출", "진출", "해외 진출")),
+        ("IP", ("특허", "인증", "patent", "certif", "지식재산", "지재권")),
+        ("Founded", ("found", "설립", "창업일", "established")),
+        ("Stage", ("stage", "단계", "round", "라운드", "투자 단계", "투자단계")),
+        ("Raised", ("누적 투자", "누적투자", "total raised", "raised", "funding", "총 투자", "투자금", "투자 금액", "투자금액",
+                    "총투자")),
+        ("Last round", ("최근 투자", "최근투자", "last round", "latest round", "직전 투자", "recent funding", "last funding")),
+        ("Investors", ("투자사", "투자자", "investor", "vc", "주요 투자", "투자 기관")),
+        ("Raising", ("유치 계획", "투자 계획", "raising", "fundraising plan", "target raise", "희망 투자", "목표 투자",
+                     "투자 유치 희망", "투자유치계획", "fundraising")),
+        ("Employees", ("employee", "직원", "인원", "headcount", "임직원", "팀 규모")),
+        ("Location", ("소재지", "주소", "address", "location", "지역", "hq", "headquarter", "본사", "city")),
+        ("Biz No.", ("사업자", "business registration", "biz no", "brn", "registration number", "사업자번호")),
+        ("Contact", ("담당자", "contact person", "contact", "manager", "실무자", "담당")),
         ("Presenter", ("present", "발표", "피칭", "attendee", "참석")),
         ("Booth", ("booth", "부스")),
-        ("Deck", ("deck", "ir", "소개서", "자료")),
-        ("Notes", ("note", "메모", "비고", "remark")),
+        ("Deck", ("deck", "ir", "소개서", "자료", "ir 자료")),
+        ("Notes", ("note", "메모", "비고", "remark", "기타")),
     ],
     "partner": [
         ("Only meets", ("only", "전용", "만 만남", "이 분야만")),
         ("Excludes", ("exclud", "제외", "avoid")),
         ("Prefers", ("prefer", "interest", "관심", "선호", "focus", "thesis")),
-        ("Organisation", ("organi", "기관", "회사", "company", "investor", "firm", "partner", "corporate")),
-        ("Title", ("title", "직함", "직책", "position", "role")),
-        ("Contact", ("contact", "담당", "이름", "name", "person")),
-        ("Email", ("mail", "메일")),
-        ("Phone", ("phone", "전화", "연락처", "mobile", "휴대")),
+        ("Organisation", ("organi", "기관", "회사", "company", "investor", "firm", "partner", "corporate", "기관명", "회사명",
+                          "company name", "investor name", "organisation name", "organization name", "firm name")),
+        ("Title", ("title", "직함", "직책", "position", "role", "직위")),
+        ("Contact", ("contact", "담당", "이름", "name", "person", "담당자")),
+        ("Email", ("mail", "메일", "이메일")),
+        ("Phone", ("phone", "전화", "연락처", "mobile", "휴대", "tel")),
         ("Type", ("type", "유형", "구분", "kind")),
         ("Country", ("country", "국가", "region", "지역")),
         ("Website", ("website", "홈페이지", "웹사이트", "url", "web")),
-        ("Notes", ("note", "메모", "비고", "remark")),
+        ("Notes", ("note", "메모", "비고", "remark", "기타")),
     ],
 }
 
@@ -2883,6 +2925,8 @@ def dir_tidy(df: pd.DataFrame, kind: str, ver: int | None = None) -> pd.DataFram
             df[c] = ""
     df = df[["_id"] + cols].astype(object).where(pd.notna(df[["_id"] + cols]), "")
     df = df.map(lambda v: "" if is_blank(v) else str(v).strip())
+    if kind == "startup":    # '프리시드', 'seed 투자', '시리즈A' -> Pre-seed, Seed, Series A
+        df["Stage"] = [company.normalize_stage(v) for v in df["Stage"]]
     keep = pd.Series([any(r[c] for c in cols) for _, r in df.iterrows()], index=df.index, dtype=bool)
     df = df[keep].reset_index(drop=True)
     tag = f"{ss().setdefault('sid', uuid.uuid4().hex[:6])}{ver if ver is not None else ss().get('dir_ver', 0)}"
@@ -2906,11 +2950,36 @@ def init_dir() -> None:
     if "dir_base" not in s:
         s.dir_extra = {"startup": [], "partner": []}
         s.dir_base, s.dir_df = {}, {}
-        s.dir_version, s.dir_saved = {"startup": 0, "partner": 0}, {}
+        s.dir_version, s.dir_saved, s.dir_basedoc = {"startup": 0, "partner": 0}, {}, {}
         for k in DIR_FIELDS:
             s.dir_base[k] = s.dir_df[k] = dir_tidy(pd.DataFrame(), k, 0)
-            s.dir_saved[k] = hashlib.sha1(dir_doc(k).encode()).hexdigest()
+            dir_mark_saved(k)
         s.dir_ver = 1
+
+
+def dir_mark_saved(kind: str) -> None:
+    """What is on screen now is what the team workspace has: the starting point for the next merge."""
+    doc = dir_doc(kind)
+    ss().dir_saved[kind] = hashlib.sha1(doc.encode()).hexdigest()
+    ss().setdefault("dir_basedoc", {})[kind] = doc
+
+
+def dir_merge(base: dict, mine: dict, theirs: dict) -> tuple[dict, list[str]]:
+    """Two people saved the directory at the same moment: keep both, company by company and field by field.
+    A field both changed differently keeps their value (returned as 'row id|field')."""
+    def as_map(d):
+        return {r.get("_id"): r for r in d.get("rows") or [] if r.get("_id")}
+    b, m, t = as_map(base), as_map(mine), as_map(theirs)
+    rows, clash = programs.merge3(b, m, t)
+    order = [r.get("_id") for r in theirs.get("rows") or []] + [r.get("_id") for r in mine.get("rows") or []]
+    seen, out = set(), []
+    for i in order:
+        if i in rows and i not in seen:
+            seen.add(i)
+            out.append(rows[i])
+    bf, mf, tf = (list(d.get("fields") or []) for d in (base, mine, theirs))
+    fields = [f for f in tf + [x for x in mf if x not in tf] if not (f in bf and (f not in mf or f not in tf))]
+    return {"fields": fields, "rows": out}, [c.replace(".", "|", 1) for c in clash]
 
 
 def dir_load_doc(kind: str, doc: dict) -> None:
@@ -2931,7 +3000,7 @@ def dir_pull(force: bool = False) -> None:
             row = S.get_dir(kind)
             dir_load_doc(kind, json.loads(row["data"]))
             ss().dir_version[kind] = row["version"]
-            ss().dir_saved[kind] = hashlib.sha1(dir_doc(kind).encode()).hexdigest()
+            dir_mark_saved(kind)
 
 
 def dir_autosave() -> None:
@@ -2939,19 +3008,38 @@ def dir_autosave() -> None:
     if not S:
         return
     for kind in DIR_FIELDS:
-        doc = dir_doc(kind)
-        h = hashlib.sha1(doc.encode()).hexdigest()
-        if h == ss().dir_saved.get(kind):
-            continue
-        v = S.save_dir(kind, doc, ss().dir_version.get(kind, 0), me())
-        if v:
-            ss().dir_version[kind], ss().dir_saved[kind] = v, h
-        else:   # someone saved at the same moment: take theirs and say so
+        clash, who = [], ""
+        for _ in range(4):   # a teammate saved first: merge onto theirs and try again
+            doc = dir_doc(kind)
+            if hashlib.sha1(doc.encode()).hexdigest() == ss().dir_saved.get(kind):
+                break
+            v = S.save_dir(kind, doc, ss().dir_version.get(kind, 0), me())
+            if v:
+                ss().dir_version[kind] = v
+                dir_mark_saved(kind)
+                break
             row = S.get_dir(kind)
-            dir_load_doc(kind, json.loads(row["data"]))
+            if not row:
+                break
+            who = row.get("updated_by") or "?"
+            theirs = json.loads(row["data"])
+            base = json.loads((ss().get("dir_basedoc") or {}).get(kind) or '{"fields": [], "rows": []}')
+            merged, c = dir_merge(base, json.loads(doc), theirs)
+            clash += c
+            ss().dir_extra[kind] = list(theirs.get("fields") or [])
+            dir_load_doc(kind, theirs)                 # their version is the new starting point
             ss().dir_version[kind] = row["version"]
-            ss().dir_saved[kind] = hashlib.sha1(dir_doc(kind).encode()).hexdigest()
-            ss().flash = ("warning", T("dir_conflict", who=row.get("updated_by") or "?"))
+            dir_mark_saved(kind)
+            dir_load_doc(kind, merged)                 # with our changes on top, saved on the next turn
+        if who:
+            if clash:
+                df = ss().dir_df[kind]
+                names = {r["_id"]: dir_display_name(kind, r) for r in df.to_dict("records")}
+                what = ", ".join(sorted({(f"{names.get(c.split('|')[0], '?')} {dir_label(c.split('|', 1)[1])}"
+                                          if "|" in c else names.get(c, "?")) for c in clash}))
+                ss().flash = ("warning", T("dir_conflict", who=who, f=what))
+            else:
+                ss().flash = ("info", T("dir_merged_team", who=who))
             st.rerun()
 
 
@@ -2962,18 +3050,59 @@ def dir_commit() -> None:
     ss().dir_ver += 1
 
 
+_EN = re.compile(r"영문|\b(en|eng|english)\b")
+_KR = re.compile(r"국문|한글|\b(kr|kor|korean)\b")
+_CONTACT_WORDS = ("mail", "메일", "phone", "전화", "연락처", "휴대", "tel", "mobile")
+
+
 def guess_dir(header: str, kind: str, taken: set) -> str:
+    """Which directory field a sheet's column is: its exact label, then English / Korean name markers, then the
+    alias it ends with ('담당자 이메일' is an email, 'contact name' a contact)."""
     n = norm(header)
     for f in dir_cols(kind):
         if n in {norm(f), norm(dir_label(f)), norm(DIR_LABELS["ko"].get(f, f)), norm(DIR_LABELS["en"].get(f, f))} \
                 and f not in taken:
             return f
-    for f, words in DIR_ALIASES[kind]:
-        if f not in taken and any(w in n for w in words):
-            return f
+    if kind == "startup" and not any(w in n for w in _CONTACT_WORDS):
+        if any(w in n for w in ("대표", "ceo", "founder", "representative")):
+            f = "CEO (EN)" if _EN.search(n) else "CEO"
+            if f not in taken:
+                return f
+        elif _EN.search(n) and "Company (EN)" not in taken:
+            return "Company (EN)"
+        elif _KR.search(n) and "Company (KR)" not in taken:
+            return "Company (KR)"
+    best, score = None, None
+    for i, (f, words) in enumerate(DIR_ALIASES[kind]):
+        if f in taken:
+            continue
+        for w in words:
+            w = norm(w)
+            at = n.rfind(w)
+            if at >= 0:
+                # the word that ends last names the column (Korean and English put the head noun last), but a bare
+                # 'name' only counts when nothing else matches; then the longer word, then the one listed first
+                sc = (w not in ("name", "이름"), at + len(w), len(w), -i)
+                if score is None or sc > score:
+                    best, score = f, sc
+    if best:
+        return best
     if n in {"", "no", "no.", "#", "번호", "순번", "순서", "index", "sheet"} or n.startswith(("unnamed", "column ")):
         return "(ignore)"
     return "(new)"     # keep everything: a column we do not know becomes its own field
+
+
+def guess_name_side(field: str, values, taken: set) -> str:
+    """A single name column ('스타트업명', 'Startup') goes to Korean or English by what is written in it."""
+    if field not in ("Company (EN)", "Company (KR)"):
+        return field
+    vals = [str(v) for v in values if not is_blank(v)][:30]
+    if not vals:
+        return field
+    hangul = sum(any("\uac00" <= ch <= "\ud7a3" for ch in v) for v in vals) / len(vals)
+    other = "Company (KR)" if field == "Company (EN)" else "Company (EN)"
+    want = "Company (KR)" if hangul >= 0.6 else "Company (EN)" if hangul <= 0.2 else field
+    return want if want != field and other not in taken else field
 
 
 def cb_dir_upload(kind: str):
@@ -3063,6 +3192,8 @@ def dir_import_box(kind: str):
         k = f"dmap_{kind}_{i}_{hashlib.md5(c.encode()).hexdigest()[:6]}"
         if k not in s:
             s[k] = guess_dir(c, kind, taken)
+            if kind == "startup":
+                s[k] = guess_name_side(s[k], df[c], taken)
         if s[k] not in ("(ignore)", "(new)"):
             taken.add(s[k])
         sample = ", ".join(str(v) for v in df[c].head(2) if not is_blank(v))[:40]
@@ -3089,24 +3220,28 @@ def cb_dir_field(kind: str, action: str):
             dir_set(kind, s.dir_df[kind].drop(columns=[name], errors="ignore"))
 
 
-def dir_excel() -> bytes:
-    from openpyxl import Workbook
-    wb = Workbook()
-    wb.remove(wb.active)
-    for kind, title in (("startup", "Startups"), ("partner", "Partners")):
-        ws = wb.create_sheet(title)
-        cols = dir_cols(kind)
-        for j, c in enumerate(cols, 1):
-            cell = ws.cell(1, j, dir_label(c))
-            cell.fill, cell.font = _fill(C_HEAD), _f(10, True, C_HEAD_TXT)
-            ws.column_dimensions[get_column_letter(j)].width = 34 if c in ("One-liner", "Notes") else 18
-        for i, r in enumerate(ss().dir_df[kind].to_dict("records"), 2):
-            for j, c in enumerate(cols, 1):
-                ws.cell(i, j, r.get(c, ""))
-        ws.freeze_panes = "B2"
-    buf = io.BytesIO()
-    wb.save(buf)
-    return buf.getvalue()
+def dir_excel():
+    """Both lists as one workbook, built when the download is clicked (on another thread: the data is taken now)."""
+    sheets = [(title, [(c, dir_label(c)) for c in dir_cols(kind)], ss().dir_df[kind].to_dict("records"))
+              for kind, title in (("startup", "Startups"), ("partner", "Partners"))]
+
+    def make() -> bytes:
+        wb = Workbook()
+        wb.remove(wb.active)
+        for title, cols, rows in sheets:
+            ws = wb.create_sheet(title)
+            for j, (c, label) in enumerate(cols, 1):
+                cell = ws.cell(1, j, label)
+                cell.fill, cell.font = _fill(C_HEAD), _f(10, True, C_HEAD_TXT)
+                ws.column_dimensions[get_column_letter(j)].width = 40 if c in company.LONG or c == "One-liner" else 18
+            for i, r in enumerate(rows, 2):
+                for j, (c, _) in enumerate(cols, 1):
+                    ws.cell(i, j, r.get(c, ""))
+            ws.freeze_panes = "B2"
+        buf = io.BytesIO()
+        wb.save(buf)
+        return buf.getvalue()
+    return make
 
 
 def dir_display_name(kind: str, r: dict) -> str:
@@ -3142,58 +3277,6 @@ def dir_history(kind: str, name: str) -> list[dict]:
                 if norm(m.get(who)) == key:
                     out.append({"event": e["name"], "with": m.get(other), "when": fmt(m.get("start", 0)), "status": ""})
     return out
-
-
-def dir_profile(kind: str):
-    df = ss().dir_df[kind]
-    if df.empty:
-        return
-    names = [dir_display_name(kind, r) for r in df.to_dict("records")]
-    pick = st.selectbox(T("dir_profile"), ["—"] + names, key=f"dir_pick_{kind}")
-    if pick == "—":
-        return
-    r = df.iloc[names.index(pick)].to_dict()
-    with st.container(border=True):
-        a, b = st.columns([3, 2])
-        if kind == "startup":
-            a.markdown(f"### {r.get('Company (EN)') or r.get('Company (KR)')}")
-            if r.get("Company (KR)") and r.get("Company (EN)"):
-                a.caption(r["Company (KR)"])
-            ceo = " / ".join(x for x in (r.get("CEO"), r.get("CEO (EN)")) if x)
-            if ceo:
-                a.write(f"**{dir_label('CEO')}** {ceo}")
-            if r.get("One-liner"):
-                a.write(r["One-liner"])
-            tags = [t.strip() for t in (r.get("Tags") or "").split(",") if t.strip()]
-        else:
-            a.markdown(f"### {r.get('Organisation')}")
-            a.caption(" · ".join(x for x in (r.get("Contact"), r.get("Title"), r.get("Type"), r.get("Country")) if x))
-            tags = [f"{dir_label('Prefers')} {r['Prefers']}"] if r.get("Prefers") else []
-            if r.get("Only meets"):
-                tags.append(f"{dir_label('Only meets')} {r['Only meets']}")
-            if r.get("Excludes"):
-                tags.append(f"{dir_label('Excludes')} {r['Excludes']}")
-        if tags:
-            a.markdown(" ".join(f":blue-badge[{t}]" for t in tags))
-        shown = {"Company (EN)", "Company (KR)", "CEO", "CEO (EN)", "One-liner", "Tags", "Organisation", "Contact",
-                 "Title", "Type", "Country", "Prefers", "Only meets", "Excludes", "_id"}
-        for c in dir_cols(kind):
-            v = r.get(c)
-            if not v or c in shown:
-                continue
-            if c in ("Website", "Deck") or str(v).startswith("http"):
-                link = v if str(v).startswith("http") else f"https://{v}"
-                b.markdown(f"**{dir_label(c)}** [{v}]({link})")
-            else:
-                b.markdown(f"**{dir_label(c)}** {v}")
-        hist = dir_history(kind, pick)
-        st.markdown(f"**{T('dir_history')}** · {len(hist)}")
-        if hist:
-            st.dataframe(pd.DataFrame(hist).rename(columns={"event": T("dir_h_event"), "with": T("dir_h_with"),
-                                                            "when": T("dir_h_when"), "status": T("dir_h_status")}),
-                         hide_index=True, width="stretch")
-        else:
-            st.caption(T("dir_no_history"))
 
 
 def dir_to_event_row(kind: str, r: dict) -> dict:
@@ -3363,6 +3446,392 @@ def dir_update(kind: str, name: str, fields: dict) -> None:
     dir_autosave()
 
 
+# --------------------------------------------------------------------------------------
+# Companies: filters, the list on the left, the picked company's profile on the right
+# --------------------------------------------------------------------------------------
+def stage_text(code: str) -> str:
+    return company.stage_label(code, lang()) if code else T("stage_none")
+
+
+def md_safe(v) -> str:
+    """Text shown through st.markdown: no accidental formatting."""
+    out = str(v or "")
+    for ch in ("\\", "*", "_", "`", "[", "]", "#", "<", ">", "$", "~", "|"):
+        out = out.replace(ch, "\\" + ch)
+    return out
+
+
+def dir_row(kind: str, rid: str) -> dict | None:
+    df = ss().dir_df[kind]
+    hit = df.index[df["_id"] == rid]
+    return df.loc[hit[0]].to_dict() if len(hit) else None
+
+
+def pf_norm(kind: str, field: str, v) -> str:
+    v = "" if v is None else str(v).strip()
+    return company.normalize_stage(v) if kind == "startup" and field == "Stage" else v
+
+
+def dir_set_cell(kind: str, rid: str, field: str, value) -> bool:
+    """One field of one company, typed in its profile. True when it changed."""
+    df = ss().dir_df[kind]
+    hit = df.index[df["_id"] == rid]
+    if not len(hit) or field not in df.columns:
+        return False
+    v = pf_norm(kind, field, value)
+    if df.at[hit[0], field] == v:
+        return False
+    before = df
+    df = df.copy()
+    df.at[hit[0], field] = v
+    ss().dir_df[kind] = ss().dir_base[kind] = df
+    dir_note_renames(kind, before, df)
+    return True
+
+
+def dir_names(kind: str, df: pd.DataFrame) -> dict:
+    return {r["_id"]: dir_display_name(kind, r) for r in df.to_dict("records") if r.get("_id")}
+
+
+def dir_note_renames(kind: str, before: pd.DataFrame, after: pd.DataFrame) -> None:
+    """Programs file a startup under its name: remember renames, so dir_apply_renames can follow them."""
+    if kind != "startup":
+        return
+    a, b = dir_names(kind, before), dir_names(kind, after)
+    for rid, old in a.items():
+        new = b.get(rid)
+        if new and "?" not in (old, new) and norm(old) != norm(new):
+            ss().setdefault("dir_renames", []).append((old, new))
+
+
+def dir_apply_renames() -> None:
+    todo = ss().pop("dir_renames", None)
+    if not todo or "dir_df" not in ss():
+        return
+    taken = [norm(n) for n in dir_names("startup", ss().dir_df["startup"]).values()]
+    for old, new in todo:
+        if taken.count(norm(new)) > 1:   # another company already has that name: leave the programs alone
+            continue
+        try:
+            hit = programs.rename_startup(old, new)
+        except Exception:  # noqa: BLE001
+            hit = []
+        if hit:
+            ss().flash = ("success", T("dir_renamed", o=old, n=new, p=", ".join(hit)))
+
+
+def pf_capture() -> None:
+    """Profile boxes: copy what was typed into the directory at the start of every run, before anything is drawn
+    (a click that leaves the page right after typing can deliver the value in a run of its own)."""
+    reg = ss().get("pf_reg")
+    if not reg or "dir_df" not in ss():
+        return
+    changed = False
+    for key, e in list(reg.items()):
+        if key not in ss():
+            continue
+        v = ss()[key]
+        if isinstance(v, str) and v != e["shown"]:
+            changed |= dir_set_cell(e["kind"], e["rid"], e["field"], v)
+            e["shown"] = v
+    if changed:
+        ss().pf_dirty = True
+
+
+PF_PH = {"Founded": "2021", "Employees": "12", "Location": "서울 강남구", "Biz No.": "000-00-00000",
+         "Website": "https://", "Tags": "AI, B2B, Fintech", "Raised": "15억 원", "Last round": "2024.03 Seed 5억",
+         "Revenue": "3억 원 (2024)", "Deck": "https://", "Booth": "A-12"}
+PF_ICON = {"Email": ":material/mail:", "Phone": ":material/call:", "Website": ":material/language:",
+           "Deck": ":material/link:"}
+
+
+def pf_box(where, kind: str, rid: str, field: str, cur: str, reg: dict) -> None:
+    """One profile field. Its key carries a generation, so a value changed elsewhere (a teammate, an import)
+    draws the box again from the directory instead of showing what the box held before."""
+    gen, ep = ss().get("pf_gen", 0), ss().setdefault("pf_ep", {})
+    base = f"{kind}|{rid}|{field}"
+    key = f"pf{gen}.{ep.get(base, 0)}|{base}"
+    e = (ss().get("pf_reg") or {}).get(key)
+    if e and key in ss() and ss()[key] == e["shown"] and pf_norm(kind, field, e["shown"]) != cur:
+        ep[base] = ep.get(base, 0) + 1
+        key = f"pf{gen}.{ep[base]}|{base}"
+    lab, hp = dir_label(field), (T(DIR_HELP[field]) if field in DIR_HELP else None)
+    if kind == "startup" and field == "Stage":
+        opts = [""] + company.STAGES + ([cur] if cur and cur not in company.STAGES else [])
+        v = where.selectbox(lab, opts, index=opts.index(cur) if cur in opts else 0, key=key, format_func=stage_text,
+                            help=hp)
+    elif kind == "partner" and field == "Type":
+        opts = [""] + list(HOST_TYPES) + ([cur] if cur and cur not in HOST_TYPES else [])
+        v = where.selectbox(lab, opts, index=opts.index(cur) if cur in opts else 0, key=key, help=hp,
+                            format_func=lambda o: o or T("pf_type_none"))
+    elif field in company.LONG:
+        v = where.text_area(lab, value=cur, key=key, help=hp, height=140 if field in ("Description", "Notes") else 96)
+    else:
+        ph = PF_PH.get(field)
+        v = where.text_input(lab, value=cur, key=key, help=hp, icon=PF_ICON.get(field),
+                             placeholder=(ph if ph in ("https://",) else T("eg", x=ph)) if ph else None)
+    reg[key] = {"kind": kind, "rid": rid, "field": field, "shown": v if isinstance(v, str) else cur}
+
+
+def pf_fields(kind: str, rid: str, r: dict, fields: list[str], reg: dict) -> None:
+    """Short fields two to a row; sentences and longer texts across the whole width."""
+    row, i = None, 0
+    for f in fields:
+        if f in company.LONG or f in company.WIDE:
+            pf_box(st, kind, rid, f, r.get(f, "") or "", reg)
+            row, i = None, 0
+            continue
+        if row is None or i % 2 == 0:
+            row = st.columns(2)
+        pf_box(row[i % 2], kind, rid, f, r.get(f, "") or "", reg)
+        i += 1
+
+
+def pf_names(r: dict) -> list[str]:
+    return [n for n in (r.get("Company (EN)"), r.get("Company (KR)")) if n]
+
+
+def pf_history_of(r: dict, fresh: bool = False) -> list[dict]:
+    """The programs this startup took part in (kept for a minute, so typing in its profile stays quick)."""
+    cache = ss().setdefault("pf_hist", {})
+    k = tuple(sorted(norm(n) for n in pf_names(r)))
+    hit = cache.get(k)
+    if hit and not fresh and _time.time() - hit[0] < 60:
+        return hit[1]
+    try:
+        ss()["_pg_cache"] = {}
+        data = programs.company_history(pf_names(r))
+    except Exception:  # noqa: BLE001
+        data = []
+    cache[k] = (_time.time(), data)
+    return data
+
+
+def cb_dir_add(kind: str):
+    s = ss()
+    name = " ".join((s.get(f"dir_new_{kind}") or "").split())
+    if not name:
+        return
+    df = s.dir_df[kind]
+    for r in df.to_dict("records"):
+        if norm(name) in {norm(x) for x in ([r.get("Company (EN)"), r.get("Company (KR)")] if kind == "startup"
+                                             else [r.get("Organisation")]) if x}:
+            s[f"dir_sel_{kind}"] = r["_id"]
+            s.dir_list_ep = s.get("dir_list_ep", 0) + 1     # the list shows the pick, not the last click
+            s.flash = ("info", T("dir_exists", n=name))
+            s[f"dir_new_{kind}"] = ""
+            return
+    if kind == "startup":
+        field = "Company (KR)" if any("가" <= ch <= "힣" for ch in name) else "Company (EN)"
+    else:
+        field = "Organisation"
+    rid = f"n{uuid.uuid4().hex[:10]}"
+    dir_set(kind, pd.concat([df, pd.DataFrame([{"_id": rid, field: name}])], ignore_index=True))
+    s[f"dir_sel_{kind}"] = rid
+    for k in (f"dir_q_{kind}", f"dir_stage_{kind}", f"dir_tag_{kind}"):   # make sure the new one is on screen
+        s.pop(k, None)
+    s.dir_view = "list"
+    s[f"dir_new_{kind}"] = ""
+    s.flash = ("success", T("dir_added", n=name))
+
+
+def cb_dir_delete(kind: str, rid: str):
+    s = ss()
+    r = dir_row(kind, rid)
+    if not r:
+        return
+    df = s.dir_df[kind]
+    ids = list(df["_id"])
+    i = ids.index(rid)
+    dir_set(kind, df[df["_id"] != rid])
+    rest = [x for x in ids if x != rid]
+    s[f"dir_sel_{kind}"] = rest[min(i, len(rest) - 1)] if rest else None
+    s.flash = ("success", T("pf_deleted", n=dir_display_name(kind, r)))
+
+
+def cb_dir_clear(kind: str):
+    for k in (f"dir_q_{kind}", f"dir_stage_{kind}", f"dir_tag_{kind}"):
+        ss().pop(k, None)
+    dir_commit()
+
+
+def dir_booklet_md(rows: list[dict], title: str, contacts: bool) -> str:
+    return docgen.company_booklet(rows, lang(), title, contacts=contacts)
+
+
+def dir_list(kind: str, view: pd.DataFrame, where) -> str:
+    """The list. Picking a row shows that company's profile; the pick is kept by id, not by row number."""
+    recs = view.to_dict("records")
+    ids = [r["_id"] for r in recs]
+    sk = f"dir_sel_{kind}"
+    cur = ss().get(sk)
+    if cur not in ids:
+        cur = ids[0]
+    if kind == "startup":
+        table = pd.DataFrame({
+            "name": [r.get("Company (EN)") or r.get("Company (KR)") for r in recs],
+            "kr": [r.get("Company (KR)") if r.get("Company (EN)") else "" for r in recs],
+            "stage": [company.stage_label(r.get("Stage") or "", lang()) for r in recs],
+            "tags": [company.tags_of(r.get("Tags")) for r in recs]})
+        cfg = {"name": st.column_config.TextColumn(T("dir_add_name"), width=150),
+               "kr": st.column_config.TextColumn(dir_label("Company (KR)"), width=104),
+               "stage": st.column_config.TextColumn(dir_label("Stage"), width=84),
+               "tags": st.column_config.ListColumn(T("dir_tag_filter"), width=170)}
+    else:
+        table = pd.DataFrame({"name": [r.get("Organisation") for r in recs], "type": [r.get("Type") for r in recs],
+                              "contact": [r.get("Contact") for r in recs], "country": [r.get("Country") for r in recs]})
+        cfg = {"name": st.column_config.TextColumn(dir_label("Organisation"), width="medium"),
+               "type": st.column_config.TextColumn(dir_label("Type"), width="small"),
+               "contact": st.column_config.TextColumn(dir_label("Contact")),
+               "country": st.column_config.TextColumn(dir_label("Country"), width="small")}
+    # One click on any cell picks that company (row checkboxes are easy to miss). The picked row is tinted.
+    key = f"dir_list_{kind}_{hashlib.md5('|'.join(ids).encode()).hexdigest()[:8]}_{ss().get('dir_list_ep', 0)}"
+    try:
+        cells = list((ss().get(key) or {})["selection"]["cells"] or [])
+    except Exception:  # noqa: BLE001
+        cells = []
+    if cells:
+        c0 = cells[0]
+        r0 = c0[0] if isinstance(c0, (list, tuple)) else (c0.get("row") if isinstance(c0, dict) else None)
+        if isinstance(r0, int) and 0 <= r0 < len(ids):
+            cur = ids[r0]
+    at = ids.index(cur)
+    styled = table.style.apply(lambda row: ["background-color: #EBF1FD; color: #191F28" if row.name == at else ""
+                                            for _ in row], axis=1)
+    where.dataframe(styled, key=key, on_select="rerun", selection_mode="single-cell", hide_index=True,
+                    column_config=cfg, width="stretch", height=min(680, 38 + 35 * len(ids)), placeholder="")
+    ss()[sk] = cur
+    return cur
+
+
+def pf_header(kind: str, rid: str, r: dict) -> None:
+    name = dir_display_name(kind, r)
+    top = st.container(horizontal=True, vertical_alignment="top", gap="medium")
+    with top.container(gap="small"):
+        st.markdown(f"### {md_safe(name)}")
+        if kind == "startup":
+            bits = [r.get("Company (KR)") if r.get("Company (EN)") else "",
+                    f"{T('pf_ceo')} {r['CEO']}" if r.get("CEO") else "",
+                    f"{T('pf_founded')} {r['Founded']}" if r.get("Founded") else "", r.get("Location") or ""]
+            badges = ([f":blue-badge[:material/trending_up: {md_safe(stage_text(r['Stage']))}]"] if r.get("Stage") else []) \
+                + [f":gray-badge[{md_safe(t)}]" for t in company.tags_of(r.get("Tags"))[:8]]
+            line = r.get("One-liner") or ""
+        else:
+            bits = [r.get("Type") or "", r.get("Country") or "",
+                    " ".join(x for x in (r.get("Contact"), r.get("Title")) if x)]
+            badges = [f":gray-badge[{md_safe(t)}]" for t in company.tags_of(r.get("Prefers"))[:8]]
+            line = ""
+        bits = [md_safe(b) for b in bits if b]
+        web = str(r.get("Website") or "").strip()
+        if web and " " not in web and "." in web:
+            url = web if web.lower().startswith(("http://", "https://")) else f"https://{web}"
+            bits.append(f"[{md_safe(web.split('://')[-1].rstrip('/'))}]({url.replace(')', '%29')})")
+        if bits:
+            st.caption(" · ".join(bits))
+        if badges:
+            st.markdown(" ".join(badges))
+        if line:
+            st.markdown(md_safe(line))
+    with top.container(horizontal=True, horizontal_alignment="right", width="content"):
+        if kind == "startup":
+            hist = pf_history_of(r)
+            md = docgen.company_onepager(r, lang(), hist)
+            st.download_button(T("pf_onepager"), programs.deferred_hwpx(md), programs.fname(T("pf_onepager_file", n=name)),
+                               mime=programs.HWPX_MIME, icon=":material/description:", on_click="ignore",
+                               key=f"pf_dl_{rid}", help=T("pf_onepager_help"))
+        with st.popover("", icon=":material/more_horiz:", help=T("pf_more")):
+            st.caption(T("pf_delete_q", n=name))
+            st.button(T("pf_delete_go"), key=f"pf_del_{rid}", icon=":material/delete:", on_click=cb_dir_delete,
+                      args=(kind, rid))
+
+
+def pf_history(kind: str, r: dict) -> None:
+    if kind == "startup":
+        hist = pf_history_of(r, fresh=True)
+        st.markdown(f"**{T('pf_programs')}** · {len(hist)}")
+        if hist:
+            st.dataframe(pd.DataFrame([{
+                T("pf_h_program"): h["name"],
+                T("pf_h_period"): f"{h.get('start') or ''} ~ {h.get('end') or ''}".strip(" ~"),
+                T("pf_h_intake"): T("pf_intake_done") if h.get("intake") == "done" else T("pf_intake_todo"),
+                T("pf_h_meet"): f"{h.get('meetings', 0)} ({h.get('done', 0)})",
+                T("pf_h_out"): ", ".join(f"{o['type']} ({o['partner']})" if o.get("partner") else o["type"]
+                                         for o in h.get("outcomes") or [])} for h in hist]),
+                hide_index=True, width="stretch")
+            with st.container(horizontal=True):
+                for h in hist:
+                    if st.button(T("pf_open", n=h["name"]), key=f"pf_go_{h['id']}", icon=":material/arrow_outward:",
+                                 type="tertiary"):
+                        programs.cb_open(h["id"])
+                        st.switch_page(PAGES["programs"])
+        else:
+            st.caption(T("pf_no_programs"))
+    hist = dir_history(kind, dir_display_name(kind, r))
+    st.markdown(f"**{T('dir_history')}** · {len(hist)}")
+    if hist:
+        st.dataframe(pd.DataFrame(hist).rename(columns={"event": T("dir_h_event"), "with": T("dir_h_with"),
+                                                        "when": T("dir_h_when"), "status": T("dir_h_status")}),
+                     hide_index=True, width="stretch")
+    else:
+        st.caption(T("dir_no_history"))
+
+
+def dir_profile_panel(kind: str, rid: str, where) -> None:
+    r = dir_row(kind, rid)
+    if not r:
+        return
+    reg = {k: e for k, e in (ss().get("pf_reg") or {}).items() if k in ss()}   # last run's boxes, one run more
+    with where.container(border=True):
+        pf_header(kind, rid, r)
+        groups = [(g, list(fs)) for g, fs in company.GROUPS[kind]]
+        extra = [c for c in dir_cols(kind) if c not in DIR_FIELDS[kind]]
+        if extra:
+            groups[-1][1].extend(extra)
+        labels = [T("pf_" + g) for g, _ in groups] + [T("pf_history" if kind == "startup" else "pf_meetings")]
+        tabs = st.tabs(labels, key=f"pf_tab_{kind}", on_change="rerun")
+        for (g, fields), tab in zip(groups, tabs):
+            if tab.open is False:
+                continue
+            with tab:
+                if g == "notes" and extra:
+                    pf_fields(kind, rid, r, [f for f in fields if f not in extra], reg)
+                    st.caption(T("pf_extra"))
+                    pf_fields(kind, rid, r, extra, reg)
+                else:
+                    pf_fields(kind, rid, r, fields, reg)
+                st.caption(f":material/cloud_done: {T('pf_autosave')}")
+        if tabs[-1].open is not False:
+            with tabs[-1]:
+                pf_history(kind, r)
+    ss()["pf_reg"] = reg
+
+
+def dir_table(kind: str, base: pd.DataFrame, view: pd.DataFrame, filtered: bool) -> None:
+    """Every field of every company in one sheet, for bulk edits."""
+    s = ss()
+    cfg = {"_id": None}
+    for c in dir_cols(kind):
+        name_col = c == DIR_NAME[kind]
+        if kind == "partner" and c == "Type":
+            cfg[c] = st.column_config.SelectboxColumn(dir_label(c), options=[""] + list(HOST_TYPES))
+        elif kind == "startup" and c == "Stage":
+            opts = company.STAGES + sorted({v for v in base["Stage"] if v and v not in company.STAGES})
+            cfg[c] = st.column_config.SelectboxColumn(dir_label(c), options=opts, format_func=stage_text,
+                                                      help=T(DIR_HELP[c]))
+        elif c in company.LONG or c == "One-liner":
+            cfg[c] = st.column_config.TextColumn(dir_label(c), width="large")
+        else:
+            cfg[c] = st.column_config.TextColumn(dir_label(c), help=T(DIR_HELP[c]) if c in DIR_HELP else None,
+                                                 width="medium" if name_col else None, pinned=True if name_col else None)
+    edited = st.data_editor(view.reset_index(drop=True), key=f"dir_{kind}_{s.dir_ver}", num_rows="dynamic",
+                            hide_index=True, column_config=cfg, width="stretch", placeholder="",
+                            height=min(680, 38 + 35 * (len(view) + 2)))
+    merged = pd.concat([base[~base["_id"].isin(view["_id"])], edited], ignore_index=True) if filtered else edited
+    before = s.dir_df[kind]
+    s.dir_df[kind] = dir_tidy(merged, kind)
+    dir_note_renames(kind, before, s.dir_df[kind])
+
+
 def companies_page():
     s = ss()
     init_dir()
@@ -3373,54 +3842,118 @@ def companies_page():
     st.caption(T("dir_cap"))
     counts = {k: len(s.dir_df[k]) for k in DIR_FIELDS}
     s.setdefault("dir_kind", "startup")
-    kind = st.segmented_control("kind", list(DIR_FIELDS), key="dir_kind", on_change=dir_commit,
-                                format_func=lambda k: f"{T('dir_' + k + 's')} {counts[k]}",
-                                label_visibility="collapsed") or "startup"
-    t1, t2, t3, t4 = st.columns([3, 1, 1, 1], vertical_alignment="bottom")
-    q = t1.text_input(T("dir_search"), key=f"dir_q_{kind}", on_change=dir_commit, placeholder=T("dir_search_ph"),
-                      label_visibility="collapsed")
-    with t2.popover(T("dir_import"), width="stretch"):
-        dir_import_box(kind)
-    t3.download_button(T("dir_export"), dir_excel(), "companies.xlsx", width="stretch",
-                       mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-    with t4.popover(T("dir_fields"), width="stretch"):
-        st.text_input(T("dir_new_field_name"), key=f"dir_newf_{kind}", placeholder=T("dir_new_field_ph"))
-        st.button(T("dir_add_field"), key=f"dir_addf_{kind}", on_click=cb_dir_field, args=(kind, "add"))
-        if s.dir_extra[kind]:
-            st.selectbox(T("dir_remove_field"), s.dir_extra[kind], key=f"dir_delf_{kind}")
-            st.button(T("dir_remove_btn"), key=f"dir_rmf_{kind}", on_click=cb_dir_field, args=(kind, "del"))
-
+    s.setdefault("dir_view", "list")
+    top_l, top_r = st.columns([1, 1.4], vertical_alignment="center")
+    kind = top_l.segmented_control("kind", list(DIR_FIELDS), key="dir_kind", on_change=dir_commit,
+                                   format_func=lambda k: f"{T('dir_' + k + 's')} {counts[k]}",
+                                   label_visibility="collapsed") or "startup"
     base = s.dir_base[kind]
+    with top_r.container(horizontal=True, horizontal_alignment="right", vertical_alignment="center"):
+        with st.popover(T("dir_add_co"), icon=":material/add:", type="primary"):
+            st.text_input(T("dir_add_name"), key=f"dir_new_{kind}", placeholder=T("dir_add_ph"))
+            st.button(T("dir_add_go"), key=f"dir_add_{kind}", type="primary", on_click=cb_dir_add, args=(kind,))
+        if not base.empty:   # an empty directory shows the import box on the page itself
+            with st.popover(T("dir_import"), icon=":material/upload:"):
+                dir_import_box(kind)
+        export_box = st.popover(T("dir_export_menu"), icon=":material/download:")
+        with st.popover(T("dir_fields"), icon=":material/tune:"):
+            st.text_input(T("dir_new_field_name"), key=f"dir_newf_{kind}", placeholder=T("dir_new_field_ph"))
+            st.button(T("dir_add_field"), key=f"dir_addf_{kind}", on_click=cb_dir_field, args=(kind, "add"))
+            if s.dir_extra[kind]:
+                st.selectbox(T("dir_remove_field"), s.dir_extra[kind], key=f"dir_delf_{kind}")
+                st.button(T("dir_remove_btn"), key=f"dir_rmf_{kind}", on_click=cb_dir_field, args=(kind, "del"))
+
+    if base.empty:
+        with st.container(border=True):
+            st.markdown(f"#### {T('dir_empty_title')}")
+            st.caption(T("dir_empty_body"))
+            dir_import_box(kind)
+        with export_box:
+            st.caption(T("dir_empty_hint"))
+        dir_autosave()
+        return
+
+    f1, f2, f3 = st.columns([3, 2, 1.4], vertical_alignment="center")
+    q = f1.text_input(T("dir_search"), key=f"dir_q_{kind}", on_change=dir_commit, placeholder=T("dir_search_ph"),
+                      label_visibility="collapsed", icon=":material/search:", live="300ms", persist_state="session")
+    tag_col = "Tags" if kind == "startup" else "Prefers"
+    tag_count = Counter(t for v in base[tag_col] for t in company.tags_of(v))
+    tag_opts = [t for t, _ in tag_count.most_common()]
+    tk = f"dir_tag_{kind}"
+    if tk in s:
+        s[tk] = [t for t in (s[tk] or []) if t in tag_opts]
+    tags = f2.multiselect(T("dir_tag_filter"), tag_opts, key=tk, on_change=dir_commit, placeholder=T("dir_tag_ph"),
+                          label_visibility="collapsed", format_func=lambda t: f"{t} ({tag_count[t]})")
+    mode = f3.segmented_control("view", ["list", "table"], key="dir_view", on_change=dir_commit, required=True,
+                                format_func=lambda o: T("dir_view_" + o), label_visibility="collapsed",
+                                width="stretch") or "list"
+    pcol = "Stage" if kind == "startup" else "Type"
+    pc = company.stage_counts(base[pcol]) if kind == "startup" else \
+        sorted(Counter(base[pcol]).items(), key=lambda kv: (kv[0] == "", kv[0]))
+    popts, pcount = [k for k, _ in pc], dict(pc)
+    pk = f"dir_stage_{kind}"
+    if pk in s:
+        s[pk] = [v for v in (s[pk] or []) if v in popts]
+    picked = st.pills(T("dir_stage_filter" if kind == "startup" else "dir_type_filter"), popts, selection_mode="multi",
+                      key=pk, on_change=dir_commit,
+                      format_func=lambda o: f"{stage_text(o) if kind == 'startup' else (o or T('pf_type_none'))} "
+                                            f"{pcount.get(o, 0)}")
+
+    view = base
     ql = (q or "").strip().lower()
-    view = base[pd.Series([any(ql in str(v).lower() for v in r) for r in base.itertuples(index=False)],
-                          index=base.index, dtype=bool)] if ql else base
-    cfg = {"_id": None}
-    for c in dir_cols(kind):
-        if kind == "partner" and c == "Type":
-            cfg[c] = st.column_config.SelectboxColumn(dir_label(c), options=[""] + list(HOST_TYPES))
-        elif c in ("One-liner", "Notes"):
-            cfg[c] = st.column_config.TextColumn(dir_label(c), width="large")
-        else:
-            cfg[c] = st.column_config.TextColumn(dir_label(c), help=T(DIR_HELP[c]) if c in DIR_HELP else None,
-                                                 width="medium" if c == DIR_NAME[kind] else None)
-    edited = st.data_editor(view.reset_index(drop=True), key=f"dir_{kind}_{s.dir_ver}", num_rows="dynamic",
-                            hide_index=True, column_config=cfg, width="stretch",
-                            height=min(640, 38 + 35 * (len(view) + 2)))
     if ql:
-        merged = pd.concat([base[~base["_id"].isin(view["_id"])], edited], ignore_index=True)
+        view = view[pd.Series([any(ql in str(v).lower() for v in r) for r in view.itertuples(index=False)],
+                              index=view.index, dtype=bool)]
+    if picked:
+        view = view[view[pcol].isin(picked)]
+    if tags:
+        want = {t.lower() for t in tags}
+        view = view[view[tag_col].map(lambda v: bool(want & {t.lower() for t in company.tags_of(v)}))]
+    filtered = bool(ql or picked or tags)
+
+    with export_box:
+        st.markdown(f"**{T('dir_export')}**")
+        st.caption(T("dir_excel_cap"))
+        st.download_button(T("dir_export"), dir_excel(), "companies.xlsx", icon=":material/table:", key="dir_xl",
+                           mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", on_click="ignore")
+        if kind == "startup":
+            st.divider()
+            st.markdown(f"**{T('dir_booklet')}**")
+            st.caption(T("dir_booklet_cap", n=len(view)))
+            title = st.text_input(T("dir_booklet_title"), key="dir_bk_title",
+                                  placeholder=docgen.tr("booklet", lang()))
+            contacts = st.checkbox(T("dir_booklet_contacts"), key="dir_bk_contacts")
+            md = dir_booklet_md(view.to_dict("records"), title, contacts)
+            st.download_button(T("dir_booklet"), programs.deferred_hwpx(md),
+                               programs.fname(title or docgen.tr("booklet", lang())), mime=programs.HWPX_MIME,
+                               icon=":material/description:", on_click="ignore", key="dir_bk_dl",
+                               disabled=view.empty)
+
+    if mode == "table":
+        dir_table(kind, base, view, filtered)
+        if filtered:
+            st.caption(T("dir_filtered", n=len(view), t=len(base)))
+    elif view.empty:
+        with st.container(border=True):
+            st.caption(T("dir_no_match"))
+            st.button(T("dir_clear"), key=f"dir_clr_{kind}", icon=":material/filter_alt_off:", on_click=cb_dir_clear,
+                      args=(kind,))
     else:
-        merged = edited
-    s.dir_df[kind] = dir_tidy(merged, kind)
-    if ql:
-        st.caption(T("dir_filtered", n=len(view), t=len(base)))
-    dir_profile(kind)
+        left, right = st.columns([5, 7], gap="medium")
+        rid = dir_list(kind, view, left)
+        if filtered:
+            left.caption(T("dir_filtered", n=len(view), t=len(base)))
+        dir_profile_panel(kind, rid, right)
+    if s.get("dir_renames"):
+        dir_apply_renames()
+        st.rerun()   # show the note
     dir_autosave()
 
 
 KEEP_KEYS = {"tz", "tl", "tables", "t_start", "t_end", "t_pol_s", "t_pol_e", "t_lunch_s", "t_lunch_e", "sessions_txt",
              "pw", "pol_on", "pol_days", "pol_cap", "pe", "packing_mode", "lunch_on", "keep_live", "interval", "hf",
-             "ev_name", "dir_kind", "day_sel", "buffer_s", "buffer_m", "lang"}
-KEEP_PREFIXES = ("lbl_", "nm_", "dir_q_", "pmode_", "dir_mode_", "paste_", "dir_paste_", "map_", "dmap_", "dir_pick_")
+             "ev_name", "dir_kind", "day_sel", "buffer_s", "buffer_m", "lang", "dir_view", "dir_bk_title", "dir_bk_contacts"}
+KEEP_PREFIXES = ("lbl_", "nm_", "pmode_", "dir_mode_", "paste_", "dir_paste_", "map_", "dmap_", "dir_stage_", "dir_tag_")
 
 
 def keep_widget_state() -> None:
@@ -3444,6 +3977,7 @@ def page_switched() -> None:
         s.ver = s.get("ver", 0) + 1
     if "dir_df" in s:
         dir_commit()
+    s.pf_gen = s.get("pf_gen", 0) + 1     # profile boxes are drawn again from the directory
     programs.on_page_switch()
 
 
@@ -3490,6 +4024,7 @@ def local_backup_save() -> None:
 
 def main():
     programs.begin_run()   # first, before anything is drawn: keeps what was typed right before a click that leaves the page
+    pf_capture()           # the same for company profiles
     st.set_page_config(page_title=APP_TITLE, page_icon=str(BRAND / "mark.png"), layout="wide")
     keep_widget_state()
     if "lang" not in ss():   # the link's ?lang=, else the browser's language
@@ -3504,6 +4039,7 @@ def main():
     ready = gate_ready()
     programs.API.update(store=store, me=me, norm=norm, dir_rows=dir_rows, dir_name=dir_display_name,
                         dir_update=dir_update, matching_stats=matching_stats, event_choices=event_choices, pages=PAGES)
+    dir_apply_renames()   # a name typed in a profile right before this run
     PAGES["programs"] = st.Page(programs.page, title=T("nav_programs"), icon=":material/view_timeline:",
                                 url_path="programs", default=True)
     PAGES["companies"] = st.Page(companies_page, title=T("nav_companies"), icon=":material/apartment:",
@@ -3521,6 +4057,8 @@ def main():
         page_switched()
     ss()._page = here
     nav.run()
+    if ss().pop("pf_dirty", False):
+        dir_autosave()
     footer()
     local_backup_save()
 
@@ -3537,13 +4075,69 @@ def show_flash(box, flash) -> None:
 
 
 def footer():
-    """A quiet last line: what the app is, and the language (it starts in the browser's language)."""
+    """A quiet last line: what the app is, where the data is kept, and the language (it starts in the browser's
+    language)."""
     st.write("")
     st.divider()
-    c1, c2 = st.columns([6, 1.5], vertical_alignment="center")
+    c1, c2 = st.columns([5, 3], vertical_alignment="center")
     c1.caption(T("app_caption"))
-    c2.segmented_control(T("language"), list(LANGS), format_func=LANGS.get, key="lang", on_change=cb_lang,
-                         required=True, label_visibility="collapsed", width="stretch")
+    with c2.container(horizontal=True, horizontal_alignment="right", vertical_alignment="center"):
+        if "dir_df" in ss() and ss().get("_page"):
+            data_popover()
+        st.segmented_control(T("language"), list(LANGS), format_func=LANGS.get, key="lang", on_change=cb_lang,
+                             required=True, label_visibility="collapsed")
+
+
+DOC_KINDS = ("program", "intake", "report")
+
+
+def backup_maker():
+    """The full backup, built when the download is clicked (on another thread: everything it needs is taken now)."""
+    base, S = project_json(), store()
+
+    def make() -> bytes:
+        d = json.loads(base)
+        if S:   # team workspace: the directory and the program documents live in the database
+            for kind in DIR_FIELDS:
+                try:
+                    row = S.get_dir(kind)
+                    if row:
+                        d.setdefault("directory", {})[kind] = json.loads(row["data"])
+                except Exception:  # noqa: BLE001
+                    pass
+            docs = {}
+            for kind in DOC_KINDS:
+                try:
+                    rows = S.doc_list(kind, None, True)
+                except Exception:  # noqa: BLE001
+                    rows = []
+                for r in rows:
+                    try:
+                        data = json.loads(r.get("data") or "{}")
+                    except Exception:  # noqa: BLE001
+                        continue
+                    docs[f"{kind}|{r['id']}"] = {"data": data, "version": 0, "parent": r.get("parent") or "",
+                                                 "name": r.get("name") or "", "updated_at": _time.time(),
+                                                 "updated_by": r.get("updated_by") or "", "archived": False}
+            d["program_docs"] = docs
+        return json.dumps(d, ensure_ascii=False, indent=1, default=str).encode("utf-8")
+    return make
+
+
+def data_popover():
+    team = bool(store())
+    if team:
+        dir_pull()
+    with st.popover(T("data_btn"), icon=":material/cloud_done:" if team else ":material/save:", type="tertiary"):
+        st.markdown(f"**{T('data_team' if team else 'data_local')}**")
+        st.caption(T("data_team_cap" if team else "data_local_cap"))
+        st.caption(T("data_counts", s=len(ss().dir_df["startup"]), p=len(ss().dir_df["partner"])))
+        st.download_button(T("data_backup"), backup_maker(), f"cohort_backup_{date.today():%Y%m%d}.json",
+                           mime="application/json", icon=":material/download:", on_click="ignore", key="data_dl",
+                           help=T("data_backup_cap"))
+        if not team:
+            st.file_uploader(T("data_restore"), type=["json"], key="up_backup", on_change=cb_project,
+                             args=("up_backup",), help=T("data_restore_cap"))
 
 
 def matching_page():

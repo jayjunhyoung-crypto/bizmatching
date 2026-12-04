@@ -1,0 +1,96 @@
+"""Company profiles: the fields, how they group on a profile, and investment stages.
+
+Pure Python (no Streamlit), shared by the directory (app.py), programs (programs.py) and 한글 files (docgen.py).
+"""
+from __future__ import annotations
+
+import re
+from collections import Counter
+
+# Investment stages, earliest first. Values are stored in English (the usual words in Korean startup work too);
+# only "Bootstrapped" gets a Korean label.
+STAGES = ["Bootstrapped", "Pre-seed", "Seed", "Pre-A", "Series A", "Series B", "Series C+", "Pre-IPO", "IPO"]
+STAGE_LABEL = {"ko": {"Bootstrapped": "미투자"}, "en": {"Bootstrapped": "Not raised"}}
+
+# (canonical stage, words that mean it), checked in order: specific words first ("pre ipo" before "ipo").
+_STAGE_WORDS = [
+    ("Pre-IPO", ("preipo", "프리ipo", "상장전")),
+    ("IPO", ("ipo", "상장", "코스닥", "kosdaq", "kospi", "코스피", "listed")),
+    ("Pre-A", ("prea", "preseriesa", "프리a", "프리시리즈a", "프리에이", "preaseries")),
+    ("Series C+", ("seriesc", "seriesd", "seriese", "seriesf", "시리즈c", "시리즈d", "시리즈e", "c+", "cround", "c라운드",
+                   "d라운드", "e라운드", "c", "d")),
+    ("Series B", ("seriesb", "시리즈b", "bround", "b라운드", "b")),
+    ("Series A", ("seriesa", "시리즈a", "around", "a라운드", "a")),
+    ("Pre-seed", ("preseed", "프리시드", "프리씨드", "엔젤", "angel")),
+    ("Seed", ("seed", "시드", "씨드")),
+    ("Bootstrapped", ("bootstrap", "미투자", "투자전", "투자없음", "없음", "none", "na", "해당없음", "notraised",
+                      "notyet", "self", "자체자금")),
+]
+
+
+def normalize_stage(v) -> str:
+    """'프리시드', 'pre seed', 'Seed 투자' -> the standard stage; anything else is kept as written."""
+    raw = str(v or "").strip()
+    if raw.lower() == "nan":
+        return ""
+    s = re.sub(r"[\s\-_.·/()]", "", raw).lower()
+    if not s:            # only dashes or dots: nothing filled in
+        return ""
+    for code, words in _STAGE_WORDS:
+        for w in words:
+            short = w.isascii() and len(w) <= 3     # 'a', 'b', 'na' must be the whole value
+            if s == w or (not short and s.startswith(w)):
+                return code
+    return raw
+
+
+def stage_label(code: str, lang: str = "ko") -> str:
+    return STAGE_LABEL.get(lang, {}).get(code, code)
+
+
+def stage_order(code: str) -> int:
+    return STAGES.index(code) if code in STAGES else (len(STAGES) if code else len(STAGES) + 1)
+
+
+def stage_counts(values) -> list[tuple[str, int]]:
+    """How many companies at each stage, earliest first, then other written values, then '' (not filled in)."""
+    c = Counter(str(v or "").strip() for v in values)
+    return sorted(c.items(), key=lambda kv: (stage_order(kv[0]), kv[0]))
+
+
+# Column order (tables, Excel, saved rows): the fields you scan first come first.
+ORDER = {
+    "startup": ["Company (EN)", "Company (KR)", "Stage", "Tags", "One-liner", "CEO", "CEO (EN)", "Founded", "Employees",
+                "Location", "Website", "Biz No.", "Description", "Product", "Revenue", "Raised", "Last round", "Investors",
+                "Raising", "Global", "IP", "Contact", "Email", "Phone", "Presenter", "Booth", "Deck", "Notes"],
+    "partner": ["Organisation", "Type", "Contact", "Title", "Email", "Phone", "Country", "Prefers", "Only meets",
+                "Excludes", "Website", "Notes"],
+}
+
+# How a profile groups them, one tab each. Fields the team added go to the notes tab.
+GROUPS = {
+    "startup": [
+        ("basic", ["Company (EN)", "Company (KR)", "CEO", "CEO (EN)", "Founded", "Employees", "Location", "Biz No.",
+                   "Website"]),
+        ("business", ["One-liner", "Tags", "Description", "Product", "Global", "IP"]),
+        ("invest", ["Stage", "Raised", "Last round", "Revenue", "Investors", "Raising"]),
+        ("contact", ["Contact", "Email", "Phone", "Presenter", "Booth", "Deck"]),
+        ("notes", ["Notes"]),
+    ],
+    "partner": [
+        ("basic", ["Organisation", "Type", "Country", "Website"]),
+        ("people", ["Contact", "Title", "Email", "Phone"]),
+        ("match", ["Prefers", "Only meets", "Excludes"]),
+        ("notes", ["Notes"]),
+    ],
+}
+LONG = {"Description", "Product", "Global", "IP", "Investors", "Raising", "Notes"}   # several lines
+WIDE = {"One-liner", "Tags", "Prefers", "Only meets", "Excludes"}                     # one line, full width
+
+
+def fields(kind: str) -> list[str]:
+    return list(ORDER[kind])
+
+
+def tags_of(v) -> list[str]:
+    return [t.strip() for t in re.split(r"[,/;\n]", str(v or "")) if t.strip()]

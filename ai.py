@@ -112,7 +112,8 @@ def summarize_intake(startup: str, profile: dict, qa: list[tuple[str, str, str]]
             f"질의응답:\n{lines}\n\n추가 메모:\n{notes or '(없음)'}\n\n"
             "다음 순서로 굵은 소제목 글머리표를 써줘: **기업 현황**, **프로그램 목표**, **니즈** (투자, 협력, 시장 진출, 기타), "
             "**추천 파트너 유형**, **후속 조치**. 각 항목은 1~3줄, 개조식. 답변에 없는 내용은 쓰지 마.\n"
-            "마지막에 회사 정보에 넣을 값을 ```json 블록으로 줘. 키는 tags (쉼표로 구분한 분야와 B2B/B2C), stage (투자 단계), "
+            "마지막에 회사 정보에 넣을 값을 ```json 블록으로 줘. 키는 tags (쉼표로 구분한 분야와 B2B/B2C), stage (투자 단계, "
+            "Bootstrapped, Pre-seed, Seed, Pre-A, Series A, Series B, Series C+, Pre-IPO, IPO 중 하나), "
             "one_liner (영문 한 줄 소개), partner_types (만나면 좋은 파트너 유형). 모르면 빈 문자열."
         )
     else:
@@ -122,7 +123,8 @@ def summarize_intake(startup: str, profile: dict, qa: list[tuple[str, str, str]]
             "Write bullets with bold labels in this order: **Company status**, **Program goals**, **Needs** "
             "(investment, partnerships, market entry, other), **Recommended partner types**, **Follow-ups**. 1 to 3 "
             "lines each. Nothing that is not in the answers.\nThen give values for the company directory in a "
-            "```json block with keys tags (comma separated sectors plus B2B/B2C), stage, one_liner, partner_types. "
+            "```json block with keys tags (comma separated sectors plus B2B/B2C), stage (one of Bootstrapped, "
+            "Pre-seed, Seed, Pre-A, Series A, Series B, Series C+, Pre-IPO, IPO), one_liner, partner_types. "
             "Empty string when unknown."
         )
     out = _call(SYSTEM.get(lang, SYSTEM["ko"]), prompt, max_tokens=1600)
