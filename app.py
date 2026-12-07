@@ -2277,31 +2277,33 @@ def install_view_only() -> None:
     DG._cohort_ro = RO_REV
 
 
-VIEW_CSS = """<style>
-.st-key-viewbar{position:fixed;top:12px;right:64px;z-index:999991;width:auto !important}
-.st-key-viewbar .stCaption p{margin:0}
+TOP_CSS = """<style>
+.st-key-topbar{position:fixed;top:12px;right:64px;z-index:999991;width:auto !important}
+.st-key-topbar .stCaption p{margin:0}
 </style>"""
 
 
-def view_bar() -> None:
-    """Top right, beside the menu: whether this person is looking or editing, and the way to switch."""
-    if not store() or not edit_passcode():
-        return
-    st.html(VIEW_CSS)
-    with st.container(key="viewbar", horizontal=True, vertical_alignment="center", gap="small", width="content"):
-        if can_edit():
-            st.caption(f":material/edit: {T('mode_edit')}")
-            if not (auth_on() and _secret("access", "editors")):
-                st.button(T("mode_to_view"), key="edit_lock", type="tertiary", on_click=cb_edit_lock)
-        else:
-            st.caption(f":material/visibility: {T('mode_view')}")
-            with st.popover(T("mode_to_edit"), icon=":material/lock_open:"):
-                st.caption(T("edit_need"))
-                st.text_input(T("edit_pass"), type="password", key="edit_pass", label_visibility="collapsed",
-                              placeholder=T("edit_pass"))
-                st.button(T("edit_go"), key="edit_go", type="primary", on_click=cb_edit_unlock, width="stretch")
-                if ss().pop("edit_wrong", False):
-                    st.error(T("pass_wrong"))
+def top_bar(ready: bool) -> None:
+    """Top right, beside the menu: whether this person is looking or editing (and the way to switch), and the
+    language."""
+    st.html(TOP_CSS)
+    with st.container(key="topbar", horizontal=True, vertical_alignment="center", gap="small", width="content"):
+        if ready and store() and edit_passcode():
+            if can_edit():
+                st.caption(f":material/edit: {T('mode_edit')}")
+                if not (auth_on() and _secret("access", "editors")):
+                    st.button(T("mode_to_view"), key="edit_lock", type="tertiary", on_click=cb_edit_lock)
+            else:
+                st.caption(f":material/visibility: {T('mode_view')}")
+                with st.popover(T("mode_to_edit"), icon=":material/lock_open:"):
+                    st.caption(T("edit_need"))
+                    st.text_input(T("edit_pass"), type="password", key="edit_pass", label_visibility="collapsed",
+                                  placeholder=T("edit_pass"))
+                    st.button(T("edit_go"), key="edit_go", type="primary", on_click=cb_edit_unlock, width="stretch")
+                    if ss().pop("edit_wrong", False):
+                        st.error(T("pass_wrong"))
+        st.segmented_control(T("language"), list(LANGS), format_func=LANGS.get, key="lang", on_change=cb_lang,
+                             required=True, label_visibility="collapsed")
 
 
 def auth_on() -> bool:
@@ -4701,7 +4703,6 @@ def companies_page():
     box = st.container()
     show_flash(box, s.pop("flash", None))
     st.subheader(T("dir_title"), anchor=False)
-    st.caption(T("dir_cap"))
     counts = {k: len(s.dir_df[k]) for k in DIR_FIELDS}
     s.setdefault("dir_kind", "startup")
     s.setdefault("dir_view", "list")
@@ -4922,6 +4923,7 @@ def main():
     PAGES["matching"] = st.Page(matching_page, title=T("nav_matching"), icon=":material/handshake:", url_path="matching")
     nav = st.navigation(list(PAGES.values()), position="top" if ready else "hidden")   # keeps /matching links after login
     if not ready:
+        top_bar(False)
         gate()
         footer()
         return
@@ -4934,7 +4936,7 @@ def main():
         page_switched()
     ss()._page = here
     db_banner()
-    view_bar()
+    top_bar(True)
     nav.run()
     if ss().pop("pf_dirty", False):
         dir_autosave()
@@ -4954,8 +4956,7 @@ def show_flash(box, flash) -> None:
 
 
 def footer():
-    """A quiet last line: what the app is, where the data is kept, and the language (it starts in the browser's
-    language)."""
+    """A quiet last line: what the app is and where the data is kept."""
     st.write("")
     st.divider()
     c1, c2 = st.columns([5, 3], vertical_alignment="center")
@@ -4963,8 +4964,6 @@ def footer():
     with c2.container(horizontal=True, horizontal_alignment="right", vertical_alignment="center"):
         if "dir_df" in ss() and ss().get("_page"):
             data_popover()
-        st.segmented_control(T("language"), list(LANGS), format_func=LANGS.get, key="lang", on_change=cb_lang,
-                             required=True, label_visibility="collapsed")
 
 
 DOC_KINDS = ("program", "intake", "report")
