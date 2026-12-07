@@ -106,3 +106,14 @@ def tags_of(v) -> list[str]:
             parts = parts[:1]
         out += [p for p in parts if p not in out]
     return out
+
+
+_LEGAL = re.compile(r"주식회사|유한회사|\(주\)|㈜|\(유\)|co\.?,?\s*ltd\.?|corp(oration)?\.?|inc\.?|ltd\.?|llc|gmbh|pte\.?|\bco\b\.?",
+                    re.I)
+
+
+def name_key(v) -> str:
+    """'(주)블루디바이스\n*혁신상 수상' and '블루디바이스', 'BLUEDEVICE Co.,Ltd.' and 'Bluedevice' match."""
+    first = str(v or "").strip().split("\n")[0]
+    first = re.sub(r"\*.*$", "", first)
+    return re.sub(r"[\W_]+", "", _LEGAL.sub("", first)).lower()

@@ -3178,20 +3178,29 @@ def cb_dir_import(kind: str):
     new = dir_tidy(out, kind, s.dir_ver + 1)
     old = dir_tidy(s.dir_df[kind], kind)
     if s.get(f"dir_mode_{kind}", "merge") == "merge":
-        key = (lambda r: norm(r.get(name) or r.get("Company (KR)", ""))) if kind == "startup" else (lambda r: norm(r.get(name)))
-        idx = {key(r): i for i, r in old.iterrows() if key(r)}
+        # the same company is found by its English or Korean name, ignoring (주), Co., Ltd. and the like
+        cols_n = [name, "Company (KR)"] if kind == "startup" else [name]
+
+        def keys(r):
+            return [k for k in (company.name_key(r.get(c)) for c in cols_n) if k]
+        idx = {}
+        for i, r in old.iterrows():
+            for k in keys(r):
+                idx.setdefault(k, i)
         added = updated = 0
         rows = old.to_dict("records")
         for r in new.to_dict("records"):
-            k = key(r)
-            if k in idx:
-                cur = rows[idx[k]]
+            hit = next((idx[k] for k in keys(r) if k in idx), None)
+            if hit is not None:
+                cur = rows[hit]
                 for c in out.columns:
                     if r.get(c):
                         cur[c] = r[c]
                 updated += 1
             else:
                 rows.append(r)
+                for k in keys(r):
+                    idx.setdefault(k, len(rows) - 1)
                 added += 1
         dir_set(kind, pd.DataFrame(rows))
         s.flash = ("success", T("dir_merged", a=added, u=updated))
