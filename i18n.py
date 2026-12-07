@@ -258,6 +258,8 @@ S = {
                        "알아서 맞추고, 그 밖의 칸도 새 항목으로 그대로 들어와요."),
     "pf_overview": ("At a glance", "한눈에 보기"),
     "pf_details": ("Details", "세부 정보"),
+    "pt_wanted_by": ("Wanted by {n}", "요청 {n}"),
+    "pt_notes": ("Who wants to meet them, and why", "만나고 싶은 스타트업과 목적"),
     "pf_contact_h": ("Contact", "연락처"),
     "pf_read_more": ("Read more", "더 보기"),
     "pf_read_less": ("Show less", "접기"),

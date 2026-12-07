@@ -3884,7 +3884,9 @@ def dir_list(kind: str, view: pd.DataFrame, where) -> str:
                 side = stage_text(r["Stage"]) if r.get("Stage") else ""
             else:
                 kr = r.get("Type") or ""
-                sub = " · ".join(x for x in (r.get("Contact"), r.get("Country")) if x)
+                want = str(r.get("요청 스타트업") or "").strip()   # filled for CES exhibitors our startups asked for
+                sub = (T("pt_wanted_by", n=want) if want else
+                       " · ".join(x for x in (r.get("Contact"), r.get("Country")) if x))
                 side = ""
             html = (f'<div class="dl-row{" sel" if rid == cur else ""}">{dl_avatar(name, thumbs.get(rid, ""))}'
                     f'<div class="dl-main"><div class="dl-top"><span class="dl-name">{esc(name)}</span>'
@@ -4029,6 +4031,8 @@ def pf_header(kind: str, rid: str, r: dict) -> None:
                 badges = [f":gray-badge[{md_safe(t)}]" for t in company.tags_of(r.get("Prefers"))[:6]]
                 line = ""
             bits = [md_safe(b) for b in bits if b]
+            if kind == "partner" and r.get("CES 위치"):
+                bits.append(f":material/location_on: {md_safe(r['CES 위치'])}")
             web = str(r.get("Website") or "").strip()
             if web and " " not in web and "." in web:
                 url = web if web.lower().startswith(("http://", "https://")) else f"https://{web}"
@@ -4171,6 +4175,10 @@ def pf_overview(kind: str, r: dict) -> None:
                            type="tertiary", on_click=cb_pf_translate, args=(kind, rid, lg))
         contact = [("Contact", r.get("Contact")), ("Email", r.get("Email")), ("Phone", r.get("Phone"))]
     else:
+        if str(r.get("Notes") or "").strip():   # for a partner: who asked to meet them and why
+            with st.container(key="pf_story", gap="small"):
+                st.markdown(f"**{T('pt_notes')}**")
+                st.markdown(pf_text(r["Notes"]))
         contact = [("Contact", " ".join(x for x in (r.get("Contact"), r.get("Title")) if x)),
                    ("Email", r.get("Email")), ("Phone", r.get("Phone"))]
     contact = [(dir_label(f), str(v).strip()) for f, v in contact if str(v or "").strip()]
