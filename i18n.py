@@ -258,6 +258,9 @@ S = {
                        "알아서 맞추고, 그 밖의 칸도 새 항목으로 그대로 들어와요."),
     "pf_overview": ("At a glance", "한눈에 보기"),
     "pf_details": ("Details", "세부 정보"),
+    "pf_links": ("Files and links", "자료 링크"),
+    "dir_list_hint": (":material/touch_app: Click a company to open its profile on the right.",
+                      ":material/touch_app: 회사를 누르면 오른쪽에 프로필이 열려요."),
     "pf_no_desc": ("No company description yet. Add one in the Business tab, or bring in a sheet with a 회사 소개 column.",
                    "아직 회사 소개가 없어요. 사업 탭에서 쓰거나, 회사 소개 칸이 있는 엑셀을 올리면 채워져요."),
     "pf_basic": ("Basics", "기본 정보"), "pf_business": ("Business", "사업"), "pf_invest": ("Funding", "투자"),
@@ -443,7 +446,7 @@ def T(key: str, **kw) -> str:
 
 DIR_LABELS = {
     "en": {"Company (EN)": "Company (EN)", "Company (KR)": "Company (KR)", "CEO": "CEO", "CEO (EN)": "CEO (EN)",
-           "Email": "Email", "Phone": "Phone", "Website": "Website", "Tags": "Tags", "One-liner": "One-liner",
+           "Email": "Email", "Phone": "Phone", "Website": "Website", "Tags": "Tags", "One-liner": "One-liner", "One-liner (KR)": "One-liner (Korean)",
            "Founded": "Founded", "Stage": "Stage", "Employees": "Employees", "Presenter": "Presenter",
            "Booth": "Booth", "Deck": "Deck link", "Notes": "Notes", "Organisation": "Organisation",
            "Contact": "Contact", "Title": "Title", "Type": "Type", "Country": "Country", "Prefers": "Prefers",
@@ -452,7 +455,7 @@ DIR_LABELS = {
            "Global": "Overseas markets", "IP": "Patents and certifications", "Raised": "Total raised",
            "Last round": "Latest round", "Investors": "Investors", "Raising": "Fundraising plan"},
     "ko": {"Company (EN)": "회사명 (영문)", "Company (KR)": "회사명 (국문)", "CEO": "대표자", "CEO (EN)": "대표자 (영문)",
-           "Email": "이메일", "Phone": "전화", "Website": "웹사이트", "Tags": "분야 태그", "One-liner": "한 줄 소개",
+           "Email": "이메일", "Phone": "전화", "Website": "웹사이트", "Tags": "분야 태그", "One-liner": "한 줄 소개", "One-liner (KR)": "한 줄 소개 (국문)",
            "Founded": "설립연도", "Stage": "투자 단계", "Employees": "직원 수", "Presenter": "피칭 담당자",
            "Booth": "부스", "Deck": "소개서 링크", "Notes": "메모", "Organisation": "기관명",
            "Contact": "담당자", "Title": "직함", "Type": "유형", "Country": "국가", "Prefers": "선호 분야",

@@ -417,7 +417,7 @@ def company_booklet(rows: list[dict], lg: str, title: str = "", asof=None, conta
         facts = co_facts(r, lg, contacts)
         if facts:
             out += [fact_table(facts, lg), ""]
-        text = co_text(r, lg, ["One-liner", "Description", "Product", "Raising"])
+        text = co_text(r, lg, ["One-liner", "One-liner (KR)", "Description", "Product", "Raising"])
         if text:
             out += [text, ""]
     return "\n".join(out) + "\n"
@@ -428,7 +428,7 @@ def company_onepager(r: dict, lg: str, history: list[dict] | None = None, contac
     out = [f"# {esc(co_name(r))}", ""]
     facts = co_facts(r, lg, contacts=False, invest=False)
     out += [f"## {tr('co_overview', lg)}", "", fact_table(facts, lg) if facts else "-", ""]
-    biz = co_text(r, lg, ["One-liner", "Description", "Product", "Global", "IP"])
+    biz = co_text(r, lg, ["One-liner", "One-liner (KR)", "Description", "Product", "Global", "IP"])
     if biz:
         out += [f"## {tr('co_business', lg)}", "", biz, ""]
     inv = co_text(r, lg, ["Stage", "Raised", "Last round", "Investors", "Raising"])

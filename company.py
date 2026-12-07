@@ -61,7 +61,7 @@ def stage_counts(values) -> list[tuple[str, int]]:
 
 # Column order (tables, Excel, saved rows): the fields you scan first come first.
 ORDER = {
-    "startup": ["Company (EN)", "Company (KR)", "Stage", "Tags", "One-liner", "CEO", "CEO (EN)", "Founded", "Employees",
+    "startup": ["Company (EN)", "Company (KR)", "Stage", "Tags", "One-liner", "One-liner (KR)", "CEO", "CEO (EN)", "Founded", "Employees",
                 "Location", "Website", "Biz No.", "Description", "Product", "Revenue", "Raised", "Last round", "Investors",
                 "Raising", "Global", "IP", "Contact", "Email", "Phone", "Presenter", "Booth", "Deck", "Notes"],
     "partner": ["Organisation", "Type", "Contact", "Title", "Email", "Phone", "Country", "Prefers", "Only meets",
@@ -73,7 +73,7 @@ GROUPS = {
     "startup": [
         ("basic", ["Company (EN)", "Company (KR)", "CEO", "CEO (EN)", "Founded", "Employees", "Location", "Biz No.",
                    "Website"]),
-        ("business", ["One-liner", "Tags", "Description", "Product", "Global", "IP"]),
+        ("business", ["One-liner", "One-liner (KR)", "Tags", "Description", "Product", "Global", "IP"]),
         ("invest", ["Stage", "Raised", "Last round", "Revenue", "Investors", "Raising"]),
         ("contact", ["Contact", "Email", "Phone", "Presenter", "Booth", "Deck"]),
         ("notes", ["Notes"]),
@@ -86,7 +86,7 @@ GROUPS = {
     ],
 }
 LONG = {"Description", "Product", "Global", "IP", "Investors", "Raising", "Notes"}   # several lines
-WIDE = {"One-liner", "Tags", "Prefers", "Only meets", "Excludes"}                     # one line, full width
+WIDE = {"One-liner", "One-liner (KR)", "Tags", "Prefers", "Only meets", "Excludes"}                     # one line, full width
 
 
 def fields(kind: str) -> list[str]:
@@ -117,3 +117,26 @@ def name_key(v) -> str:
     first = str(v or "").strip().split("\n")[0]
     first = re.sub(r"\*.*$", "", first)
     return re.sub(r"[\W_]+", "", _LEGAL.sub("", first)).lower()
+
+
+_NOISE = re.compile(r"\((?:[^()]*?(?:optional|max|up to|words|선택|이내|최대|any language)[^()]*)\)", re.I)
+
+
+def clean_header(h: str) -> str:
+    """A form question as a field name: 'Top deal types you want at CES (up to 3) | CES에서 원하는 협력 유형' ->
+    'Top deal types you want at CES'; '... at CES | ... [Q&A | 질의응답]' -> '... at CES (Q&A)'."""
+    h = " ".join(str(h).split())
+    suffix = ""
+    m = re.search(r"\[([^\]|]+?)\s*(?:\|[^\]]*)?\]\s*$", h)
+    if m:
+        suffix, h = m.group(1).strip(), h[:m.start()].strip()
+    if "|" in h:
+        h = h.split("|")[0].strip()
+    elif " / " in h:
+        left, right = h.split(" / ", 1)
+        if _hangul(right) and not _hangul(left):
+            h = left.strip()
+    h = " ".join(_NOISE.sub("", h).split()).strip(" ,.:;/?")
+    if len(h) > 60:
+        h = h[:60].rsplit(" ", 1)[0] + "…"
+    return f"{h} ({suffix})" if suffix else h

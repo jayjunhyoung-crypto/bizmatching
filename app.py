@@ -2921,12 +2921,13 @@ DIR_ALIASES = {  # field -> words that identify its header (Korean and English).
         ("Phone", ("phone", "전화", "연락처", "mobile", "휴대", "tel", "휴대폰", "핸드폰", "휴대전화")),
         ("Website", ("website", "홈페이지", "웹사이트", "url", "web", "사이트")),
         ("Tags", ("tag", "domain", "sector", "industry", "분야", "업종", "카테고리", "category", "산업", "태그")),
-        ("One-liner", ("one-liner", "one liner", "한줄", "한 줄", "소개", "summary", "pitch", "슬로건", "tagline",
+        ("One-liner", ("one-liner", "one liner", "한줄", "한 줄", "소개", "summary", "슬로건", "tagline",
                        "short description", "한 줄 설명", "한줄 설명", "짧은 설명", "한 줄 요약", "한줄 요약")),
         ("Description", ("회사 소개", "회사소개", "기업 소개", "기업소개", "사업 소개", "사업소개", "상세 소개", "about",
                          "overview", "description", "company description", "long description", "사업 내용", "사업내용",
                          "설명", "기업 설명", "회사 설명", "사업 설명", "소개글", "기업 개요", "회사 개요", "business description",
-                         "startup description", "about us", "company overview", "기업소개서")),
+                         "startup description", "about us", "company overview", "기업소개서", "what problem",
+                         "problem do you solve", "어떤 문제", "문제를 어떻게", "해결하나요")),
         ("Product", ("제품", "서비스", "product", "service", "솔루션", "solution", "아이템", "주요 제품", "서비스 소개",
                      "제품 소개", "아이템 소개", "솔루션 소개")),
         ("Revenue", ("매출", "revenue", "sales", "turnover", "매출액")),
@@ -2946,7 +2947,7 @@ DIR_ALIASES = {  # field -> words that identify its header (Korean and English).
         ("Contact", ("담당자", "contact person", "contact", "manager", "실무자", "담당")),
         ("Presenter", ("present", "발표", "피칭", "attendee", "참석")),
         ("Booth", ("booth", "부스")),
-        ("Deck", ("deck", "ir", "소개서", "자료", "ir 자료")),
+        ("Deck", ("deck", "ir", "소개서", "자료", "ir 자료", "pitch deck", "피치덱")),
         ("Notes", ("note", "메모", "비고", "remark", "기타")),
     ],
     "partner": [
@@ -3130,11 +3131,20 @@ def guess_dir(header: str, kind: str, taken: set) -> str:
         if n in {norm(f), norm(dir_label(f)), norm(DIR_LABELS["ko"].get(f, f)), norm(DIR_LABELS["en"].get(f, f))} \
                 and f not in taken:
             return f
-    if n in {"연번", "순번", "번호", "no", "no."}:
+    if n in {"연번", "순번", "번호", "no", "no.", "timestamp", "타임스탬프"}:
         return "(ignore)"
     if kind == "startup" and any(w in n for w in ("product stage", "제품 단계", "개발 단계", "trl", "기술 성숙")):
         return "(new)"   # how far the product is, not the funding stage
-    if kind == "startup" and not any(w in n for w in _CONTACT_WORDS):
+    if kind == "startup" and any(w in n for w in ("one-liner", "one liner", "한 줄", "한줄")) and _KR.search(n) \
+            and "One-liner (KR)" not in taken:
+        return "One-liner (KR)"   # 'One-liner in Korean', '한 줄 소개 (국문)'
+    # A question from a form ('English comfort of the person who will pitch at CES | ...'): only words near its
+    # start say what it is about, and none of them is a company name.
+    q = company.clean_header(header).split()
+    question = len(q) >= 5
+    if question:
+        n = norm(" ".join(q[:4]))
+    if kind == "startup" and not question and not any(w in n for w in _CONTACT_WORDS):
         if any(w in n for w in ("대표", "ceo", "founder", "representative")):
             f = "CEO (EN)" if _EN.search(n) else "CEO"
             if f not in taken:
@@ -3146,7 +3156,7 @@ def guess_dir(header: str, kind: str, taken: set) -> str:
     best, score = None, None
     lang_only = kind == "startup" and _other_field(n)   # '(영문)' says which language, not which field
     for i, (f, words) in enumerate(DIR_ALIASES[kind]):
-        if f in taken:
+        if f in taken or (question and f in ("Company (EN)", "Company (KR)", "CEO", "CEO (EN)")):
             continue
         for w in words:
             w = norm(w)
@@ -3213,7 +3223,7 @@ def cb_dir_import(kind: str):
     for i, c in enumerate(df.columns):
         f = s.get(f"dmap_{kind}_{i}_{hashlib.md5(c.encode()).hexdigest()[:6]}", "(ignore)")
         if f == "(new)":
-            f = " ".join(c.split())   # 'Language\n(1~5)' -> 'Language (1~5)'
+            f = company.clean_header(c)   # a long form question becomes a short field name
             if f not in dir_cols(kind):
                 s.dir_extra[kind].append(f)
         if f != "(ignore)" and f not in out.columns:
@@ -3817,6 +3827,8 @@ def pf_header(kind: str, rid: str, r: dict) -> None:
             st.markdown(" ".join(badges))
         if line:
             st.markdown(md_safe(line))
+        if kind == "startup" and lang() == "ko" and r.get("One-liner (KR)") and r.get("One-liner (KR)") != line:
+            st.caption(md_safe(r["One-liner (KR)"]))
     with top.container(horizontal=True, horizontal_alignment="right", width="content"):
         if kind == "startup":
             hist = pf_history_of(r)
@@ -3831,7 +3843,7 @@ def pf_header(kind: str, rid: str, r: dict) -> None:
 
 
 PF_IN_HEADER = {"startup": {"Company (EN)", "Company (KR)", "CEO", "Founded", "Location", "Website", "Stage", "Tags",
-                            "One-liner", "Description", "Product"},
+                            "One-liner", "One-liner (KR)", "Description", "Product"},
                 "partner": {"Organisation", "Type", "Country", "Contact", "Title", "Prefers"}}
 
 
@@ -3849,17 +3861,27 @@ def pf_overview(kind: str, r: dict) -> None:
                 st.markdown(pf_text(r[f]))
         if not str(r.get("Description") or "").strip():
             st.caption(T("pf_no_desc"))
-    items = [(f, r.get(f)) for f in dir_cols(kind)
+    items = [(f, str(r.get(f) or "").strip()) for f in dir_cols(kind)
              if f not in PF_IN_HEADER[kind] and str(r.get(f) or "").strip()]
-    if not items:
-        return
-    st.markdown(f"**{T('pf_details')}**")
-    for i in range(0, len(items), 2):
+    links = [(f, v) for f, v in items if all(re.match(r"https?://\S+$", x.strip()) for x in v.split() if x.strip())]
+    text = [(f, v) for f, v in items if (f, v) not in links]
+    long_ = [(f, v) for f, v in text if len(v) > 90 or v.count("\n") >= 2]
+    short = [(f, v) for f, v in text if (f, v) not in long_]
+    if short or long_:
+        st.markdown(f"**{T('pf_details')}**")
+    for i in range(0, len(short), 2):   # short answers two to a row, longer ones across the width
         cols = st.columns(2)
-        for c, (f, v) in zip(cols, items[i:i + 2]):
+        for c, (f, v) in zip(cols, short[i:i + 2]):
             with c:
                 st.caption(dir_label(f))
                 st.markdown(pf_text(v))
+    for f, v in long_:
+        st.caption(dir_label(f))
+        st.markdown(pf_text(v))
+    if links:
+        st.markdown(f"**{T('pf_links')}**")
+        st.markdown("  \n".join(f":material/link: [{md_safe(dir_label(f))}]({v.split()[0].replace(')', '%29')})"
+                                 for f, v in links))
 
 
 def pf_history(kind: str, r: dict) -> None:
@@ -4062,9 +4084,8 @@ def companies_page():
                       args=(kind,))
     else:
         left, right = st.columns([5, 7], gap="medium")
+        left.caption(T("dir_filtered", n=len(view), t=len(base)) if filtered else T("dir_list_hint"))
         rid = dir_list(kind, view, left)
-        if filtered:
-            left.caption(T("dir_filtered", n=len(view), t=len(base)))
         dir_profile_panel(kind, rid, right)
     if s.get("dir_renames"):
         dir_apply_renames()
