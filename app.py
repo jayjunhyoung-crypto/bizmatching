@@ -3937,6 +3937,9 @@ DL_CSS = """<style>
   font-weight:700;font-size:15px;background-size:cover;background-position:center}
 .dl-logo{width:52px;border-radius:10px;background-color:#FFFFFF;background-size:86% auto;background-repeat:no-repeat;
   box-shadow:inset 0 0 0 1px #E5E8EB}
+.dl-num{width:22px;flex:none;text-align:right;margin-right:-2px;color:#B0B8C1;font-size:.8rem;font-weight:500;
+  font-variant-numeric:tabular-nums}
+[class*="st-key-dlr_"]:hover .dl-num,.dl-row.sel .dl-num{color:#2B65D9}
 .dl-main{flex:1;min-width:0}
 .dl-top{display:flex;align-items:baseline;gap:8px;min-width:0}
 .dl-name{font-weight:600;color:#191F28;font-size:.97rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -4011,7 +4014,7 @@ def dir_list(kind: str, view: pd.DataFrame, where) -> str:
     lg = ss().get("pf_lang_view") or lang()
     st.html(DL_CSS)
     with where.container(key="dir_rows", height=min(720, 8 + 76 * len(ids)), gap=None, border=False):
-        for r in recs:
+        for i, r in enumerate(recs, 1):
             rid = r["_id"]
             name = dir_display_name(kind, r)
             if kind == "startup":
@@ -4025,7 +4028,7 @@ def dir_list(kind: str, view: pd.DataFrame, where) -> str:
                 sub = (T("pt_wanted_by", n=want) if want else
                        " · ".join(x for x in (r.get("Contact"), r.get("Country")) if x))
                 side = outreach_label(r.get("Outreach") or "") if r.get("Outreach") else ""
-            html = (f'<div class="dl-row{" sel" if rid == cur else ""}">'
+            html = (f'<div class="dl-row{" sel" if rid == cur else ""}"><span class="dl-num">{i}</span>'
                     f'{dl_avatar(name, thumbs.get(rid, ""), logos.get(str(r.get("Logo") or "").strip(), ""))}'
                     f'<div class="dl-main"><div class="dl-top"><span class="dl-name">{esc(name)}</span>'
                     + (f'<span class="dl-kr">{esc(kr)}</span>' if kr else "") + "</div>"
