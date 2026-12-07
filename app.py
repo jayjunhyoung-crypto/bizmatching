@@ -4957,14 +4957,13 @@ def show_flash(box, flash) -> None:
 
 
 def footer():
-    """A quiet last line: what the app is and where the data is kept."""
+    """A quiet last line with where the data is kept (and the backup); nothing at all before the app opens."""
+    if not ("dir_df" in ss() and ss().get("_page")):
+        return
     st.write("")
     st.divider()
-    c1, c2 = st.columns([5, 3], vertical_alignment="center")
-    c1.caption(T("app_caption"))
-    with c2.container(horizontal=True, horizontal_alignment="right", vertical_alignment="center"):
-        if "dir_df" in ss() and ss().get("_page"):
-            data_popover()
+    with st.container(horizontal=True, horizontal_alignment="right", vertical_alignment="center"):
+        data_popover()
 
 
 DOC_KINDS = ("program", "intake", "report")
