@@ -2280,6 +2280,7 @@ def install_view_only() -> None:
 TOP_CSS = """<style>
 .st-key-topbar{position:fixed;top:12px;right:64px;z-index:999991;width:auto !important}
 .st-key-topbar .stCaption p{margin:0}
+[data-testid="stToolbarActions"]{display:none}
 </style>"""
 
 
