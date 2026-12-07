@@ -4054,11 +4054,11 @@ PF_CSS = """<style>
 .pf-fact b{display:block;font-size:.98rem;font-weight:600;color:#191F28;word-break:keep-all}
 .st-key-pf_story{background:#F7F9FC;border-radius:14px;padding:18px 20px}
 .st-key-pf_story p{line-height:1.75;color:#333D4B;word-break:keep-all}
-.st-key-pf_more_info{border:1px solid #E5E8EB;border-radius:14px;padding:16px 20px}
-.pf-kvs{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:12px 18px;margin-bottom:4px}
+.st-key-pf_more_info{border:1px solid #E5E8EB;border-radius:14px;padding:18px 20px 22px}
+.pf-kvs{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:12px 18px;margin-bottom:14px}
 .pf-kv span{display:block;font-size:.78rem;color:#8B95A1;margin-bottom:2px}
 .pf-kv div{font-size:.95rem;color:#191F28;line-height:1.55;word-break:keep-all}
-.pf-links{display:flex;flex-wrap:wrap;gap:8px}
+.pf-links{display:flex;flex-wrap:wrap;gap:8px;padding:2px 0 12px}
 .pf-links a{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border:1px solid #DCE6FA;border-radius:999px;
   background:#F5F8FE;color:#2B65D9;font-size:.9rem;text-decoration:none;transition:background .15s,border-color .15s}
 .pf-links a::before{content:"↗";font-size:.85rem}
