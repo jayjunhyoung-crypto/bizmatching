@@ -2128,7 +2128,9 @@ def _secret(section: str, key: str | None = None, default=None):
 
 
 @st.cache_resource(show_spinner=False)
-def get_store(url: str) -> Store:
+def get_store(url: str, rev: int = 2) -> Store:
+    """One connection pool for everyone. rev changes when Store itself changes, so a redeploy builds a new
+    one instead of keeping the old object."""
     return Store(url)
 
 
@@ -2145,7 +2147,7 @@ def store() -> Store | None:
         ss().db_error = hit[1]
         return None
     try:
-        S = get_store(url)
+        S = get_store(url, 2)
         _DB_FAIL.pop(url, None)
         ss().pop("db_error", None)
         return S
@@ -3055,6 +3057,8 @@ def dir_pull(force: bool = False) -> None:
     if not S:
         return
     init_dir()
+    if force:
+        S.forget()
     for kind in DIR_FIELDS:
         v = S.dir_version(kind)
         unsaved = hashlib.sha1(dir_doc(kind).encode()).hexdigest() != ss().dir_saved.get(kind)
