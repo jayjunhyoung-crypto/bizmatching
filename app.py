@@ -4529,6 +4529,8 @@ def main():
             q = "ko" if str(getattr(st.context, "locale", "") or "").lower().startswith("ko") else "en"
         ss().lang = q
     init_state()
+    if ss().get("_pf_lang_for") != lang():   # descriptions follow the app's language; the profile switch is for a quick look
+        ss()["_pf_lang_for"] = ss()["pf_lang_view"] = lang()
     st.logo(str(BRAND / "logo.png"), size="large")
     st.markdown("<style>[data-testid='stMainBlockContainer'],.block-container{max-width:100%;"
                 "padding-left:2rem;padding-right:2rem;padding-top:4.75rem}</style>", unsafe_allow_html=True)

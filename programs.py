@@ -810,7 +810,8 @@ def startup_rows(d: dict) -> list[dict]:
         r = by.get(norm(n)) or loose.get(company.name_key(n)) or {}
         out.append({"key": norm(n), "name": n, "kr": r.get("Company (KR)", ""), "tags": r.get("Tags", ""),
                     "ceo": r.get("CEO", ""), "web": r.get("Website", ""), "stage": r.get("Stage", ""),
-                    "raised": r.get("Raised", ""), "one_liner": r.get("One-liner", ""),
+                    "raised": r.get("Raised", ""), "one_liner": ((r.get("One-liner (KR)") if lang() == "ko" else "") or r.get("One-liner")
+                                                  or r.get("One-liner (KR)") or ""),
                     "row": dict(r) if r else {"Company (EN)": n}})
     return out
 
