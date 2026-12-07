@@ -3937,7 +3937,7 @@ DL_CSS = """<style>
   font-weight:700;font-size:15px;background-size:cover;background-position:center}
 .dl-logo{width:52px;border-radius:10px;background-color:#FFFFFF;background-size:86% auto;background-repeat:no-repeat;
   box-shadow:inset 0 0 0 1px #E5E8EB}
-.dl-num{width:22px;flex:none;text-align:right;margin-right:-2px;color:#B0B8C1;font-size:.8rem;font-weight:500;
+.dl-num{width:22px;flex:none;text-align:right;margin-right:6px;color:#B0B8C1;font-size:.8rem;font-weight:500;
   font-variant-numeric:tabular-nums}
 [class*="st-key-dlr_"]:hover .dl-num,.dl-row.sel .dl-num{color:#2B65D9}
 .dl-main{flex:1;min-width:0}
