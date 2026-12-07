@@ -2180,6 +2180,121 @@ def db_banner() -> None:
         st.error(T("db_down", e=ss().get("db_error", "")), icon=":material/cloud_off:")
 
 
+# ---------------------------------------------------------------- view only by default (team workspace)
+# With an edit passcode in Secrets ([access] edit_passcode = "..."), people open the workspace to look: every box,
+# table and action that would change something is greyed out and nothing is saved, until they enter the passcode
+# ("Edit" at the top right). With Google sign-in, [access] editors = ["a@x.com", ...] can edit without it.
+def edit_passcode() -> str:
+    return str(_secret("access", "edit_passcode") or "")
+
+
+def can_edit() -> bool:
+    if not store():
+        return True                      # personal mode: the data lives in this browser only
+    if auth_on():
+        eds = _secret("access", "editors")
+        if eds:
+            if isinstance(eds, str):
+                eds = [e for e in re.split(r"[,\s]+", eds) if e]
+            if _user_field("email").lower() in {str(e).lower() for e in eds}:
+                return True
+    if not edit_passcode():
+        return not (auth_on() and _secret("access", "editors"))   # nothing set up: everyone edits, as before
+    return bool(ss().get("edit_ok"))
+
+
+def viewer() -> bool:
+    return bool(ss().get("_viewer"))
+
+
+def cb_edit_unlock():
+    if str(ss().get("edit_pass") or "") == edit_passcode() and edit_passcode():
+        ss().edit_ok = True
+        ss().flash = ("success", T("edit_on"))
+    else:
+        ss().edit_wrong = True
+    ss().pop("edit_pass", None)
+
+
+def cb_edit_lock():
+    ss().edit_ok = False
+
+
+# Callbacks that only change what is shown, so they stay clickable for viewers.
+VIEW_SAFE = {"cb_dir_pick", "cb_pf_more", "cb_dir_clear", "cb_lang", "cb_open", "cb_close", "cb_pick",
+             "cb_edit_unlock", "cb_edit_lock", "dir_commit", "page_switched"}
+VIEW_SAFE_KEYS = ("dir_q_", "dir_bk_", "edit_pass", "pf_lang_view", "dir_tag_", "dir_stage_")
+RO_INPUTS = ("text_input", "text_area", "number_input", "date_input", "time_input", "data_editor",
+             "file_uploader", "checkbox", "toggle", "color_picker", "slider", "select_slider")
+RO_REV = 1
+
+
+def install_view_only() -> None:
+    """Grey out, for viewers, every input in the app and every button whose callback changes data, in one
+    place, so no page has to remember to. Installed once per process; a newer RO_REV replaces an older one."""
+    from streamlit.delta_generator import DeltaGenerator as DG
+    if getattr(DG, "_cohort_ro", None) == RO_REV:
+        return
+    for name in RO_INPUTS + ("button",):        # take back an older version first
+        f = getattr(DG, name)
+        while hasattr(f, "__wrapped__"):
+            f = f.__wrapped__
+        setattr(DG, name, f)
+
+    def ro_now() -> bool:
+        try:
+            return bool(st.session_state.get("_viewer"))
+        except Exception:  # noqa: BLE001
+            return False
+
+    def make(name: str, orig):
+        def wrapped(self, *a, **k):
+            if ro_now():
+                key = str(k.get("key") or "")
+                if name == "button":
+                    cb = k.get("on_click")
+                    if callable(cb) and getattr(cb, "__name__", "") not in VIEW_SAFE:
+                        k["disabled"] = True
+                elif not key.startswith(VIEW_SAFE_KEYS):
+                    k["disabled"] = True
+            return orig(self, *a, **k)
+        wrapped.__wrapped__ = orig
+        wrapped.__name__ = name
+        return wrapped
+
+    for name in RO_INPUTS + ("button",):
+        setattr(DG, name, make(name, getattr(DG, name)))
+        setattr(st, name, getattr(st._main, name))
+    DG._cohort_ro = RO_REV
+
+
+VIEW_CSS = """<style>
+.st-key-viewbar{position:fixed;top:12px;right:64px;z-index:999991;width:auto !important}
+.st-key-viewbar .stCaption p{margin:0}
+</style>"""
+
+
+def view_bar() -> None:
+    """Top right, beside the menu: whether this person is looking or editing, and the way to switch."""
+    if not store() or not edit_passcode():
+        return
+    st.html(VIEW_CSS)
+    with st.container(key="viewbar", horizontal=True, vertical_alignment="center", gap="small", width="content"):
+        if can_edit():
+            st.caption(f":material/edit: {T('mode_edit')}")
+            if not (auth_on() and _secret("access", "editors")):
+                st.button(T("mode_to_view"), key="edit_lock", type="tertiary", on_click=cb_edit_lock)
+        else:
+            st.caption(f":material/visibility: {T('mode_view')}")
+            with st.popover(T("mode_to_edit"), icon=":material/lock_open:"):
+                st.caption(T("edit_need"))
+                st.text_input(T("edit_pass"), type="password", key="edit_pass", label_visibility="collapsed",
+                              placeholder=T("edit_pass"))
+                st.button(T("edit_go"), key="edit_go", type="primary", on_click=cb_edit_unlock, width="stretch")
+                if ss().pop("edit_wrong", False):
+                    st.error(T("pass_wrong"))
+
+
 def auth_on() -> bool:
     a = _secret("auth")
     return bool(a) and bool(a.get("client_id") or any(isinstance(v, dict) for v in dict(a).values()))
@@ -2349,7 +2464,7 @@ def workspace_bar():
 def autosave():
     """Runs at the end of every rerun: saves the event if it changed, then pushes status / note changes."""
     S, eid = store(), ss().get("event_id")
-    if not S or not eid:
+    if not S or not eid or viewer():
         return
     d = project_dict(live=False)
     txt = canon(d)
@@ -3057,6 +3172,7 @@ def dir_pull(force: bool = False) -> None:
     if not S:
         return
     init_dir()
+    force = force or viewer()   # a viewer has nothing of their own to keep
     if force:
         S.forget()
     for kind in DIR_FIELDS:
@@ -3071,7 +3187,7 @@ def dir_pull(force: bool = False) -> None:
 
 def dir_autosave() -> None:
     S = store()
-    if not S:
+    if not S or viewer():
         return
     for kind in DIR_FIELDS:
         clash, who = [], ""
@@ -4050,18 +4166,19 @@ def pf_header(kind: str, rid: str, r: dict) -> None:
                                        icon=":material/description:", on_click="ignore", key=f"pf_dl_{rid}",
                                        help=T("pf_onepager_help"), type="tertiary")
                     st.divider()
-                st.markdown(f"**{T('pf_photo')}**")
-                st.caption(T("pf_photo_help"))
-                up = f"pf_photo_up_{rid}_{ss().get('pf_photo_ep', 0)}"
-                st.file_uploader(T("pf_photo_up"), type=["jpg", "jpeg", "png", "webp"], key=up,
-                                 on_change=cb_pf_photo, args=(kind, rid, up), label_visibility="collapsed")
-                if photo:
-                    st.button(T("pf_photo_remove"), key=f"pf_photo_rm_{rid}", icon=":material/hide_image:",
-                              type="tertiary", on_click=cb_pf_photo_remove, args=(kind, rid))
-                st.divider()
-                st.caption(T("pf_delete_q", n=name))
-                st.button(T("pf_delete_go"), key=f"pf_del_{rid}", icon=":material/delete:", on_click=cb_dir_delete,
-                          args=(kind, rid))
+                if not viewer():   # the picture and deleting are for editors
+                    st.markdown(f"**{T('pf_photo')}**")
+                    st.caption(T("pf_photo_help"))
+                    up = f"pf_photo_up_{rid}_{ss().get('pf_photo_ep', 0)}"
+                    st.file_uploader(T("pf_photo_up"), type=["jpg", "jpeg", "png", "webp"], key=up,
+                                     on_change=cb_pf_photo, args=(kind, rid, up), label_visibility="collapsed")
+                    if photo:
+                        st.button(T("pf_photo_remove"), key=f"pf_photo_rm_{rid}", icon=":material/hide_image:",
+                                  type="tertiary", on_click=cb_pf_photo_remove, args=(kind, rid))
+                    st.divider()
+                    st.caption(T("pf_delete_q", n=name))
+                    st.button(T("pf_delete_go"), key=f"pf_del_{rid}", icon=":material/delete:", on_click=cb_dir_delete,
+                              args=(kind, rid))
         if line:
             st.markdown(f'<p class="pf-line">{esc(line)}</p>', unsafe_allow_html=True)
     tiles = [(dir_label(f), str(r.get(f)).strip()) for f in pf_tile_fields(kind, r)]
@@ -4350,19 +4467,21 @@ def companies_page():
                                    label_visibility="collapsed") or "startup"
     base = s.dir_base[kind]
     with top_r.container(horizontal=True, horizontal_alignment="right", vertical_alignment="center"):
-        with st.popover(T("dir_add_co"), icon=":material/add:", type="primary"):
-            st.text_input(T("dir_add_name"), key=f"dir_new_{kind}", placeholder=T("dir_add_ph"))
-            st.button(T("dir_add_go"), key=f"dir_add_{kind}", type="primary", on_click=cb_dir_add, args=(kind,))
-        if not base.empty:   # an empty directory shows the import box on the page itself
-            with st.popover(T("dir_import"), icon=":material/upload:"):
-                dir_import_box(kind)
+        if not viewer():   # adding, importing and changing fields are for editors
+            with st.popover(T("dir_add_co"), icon=":material/add:", type="primary"):
+                st.text_input(T("dir_add_name"), key=f"dir_new_{kind}", placeholder=T("dir_add_ph"))
+                st.button(T("dir_add_go"), key=f"dir_add_{kind}", type="primary", on_click=cb_dir_add, args=(kind,))
+            if not base.empty:   # an empty directory shows the import box on the page itself
+                with st.popover(T("dir_import"), icon=":material/upload:"):
+                    dir_import_box(kind)
         export_box = st.popover(T("dir_export_menu"), icon=":material/download:")
-        with st.popover(T("dir_fields"), icon=":material/tune:"):
-            st.text_input(T("dir_new_field_name"), key=f"dir_newf_{kind}", placeholder=T("dir_new_field_ph"))
-            st.button(T("dir_add_field"), key=f"dir_addf_{kind}", on_click=cb_dir_field, args=(kind, "add"))
-            if s.dir_extra[kind]:
-                st.selectbox(T("dir_remove_field"), s.dir_extra[kind], key=f"dir_delf_{kind}")
-                st.button(T("dir_remove_btn"), key=f"dir_rmf_{kind}", on_click=cb_dir_field, args=(kind, "del"))
+        if not viewer():
+            with st.popover(T("dir_fields"), icon=":material/tune:"):
+                st.text_input(T("dir_new_field_name"), key=f"dir_newf_{kind}", placeholder=T("dir_new_field_ph"))
+                st.button(T("dir_add_field"), key=f"dir_addf_{kind}", on_click=cb_dir_field, args=(kind, "add"))
+                if s.dir_extra[kind]:
+                    st.selectbox(T("dir_remove_field"), s.dir_extra[kind], key=f"dir_delf_{kind}")
+                    st.button(T("dir_remove_btn"), key=f"dir_rmf_{kind}", on_click=cb_dir_field, args=(kind, "del"))
 
     if base.empty:
         with st.container(border=True):
@@ -4542,8 +4661,9 @@ def main():
     st.logo(str(BRAND / "logo.png"), size="large")
     st.markdown("<style>[data-testid='stMainBlockContainer'],.block-container{max-width:100%;"
                 "padding-left:2rem;padding-right:2rem;padding-top:4.75rem}</style>", unsafe_allow_html=True)
+    ss()["_viewer"] = False   # the sign-in boxes are never greyed out
     ready = gate_ready()
-    programs.API.update(store=store, me=me, norm=norm, dir_rows=dir_rows, dir_name=dir_display_name,
+    programs.API.update(store=store, me=me, norm=norm, viewer=viewer, dir_rows=dir_rows, dir_name=dir_display_name,
                         dir_update=dir_update, matching_stats=matching_stats, event_choices=event_choices, pages=PAGES)
     dir_apply_renames()   # a name typed in a profile right before this run
     PAGES["programs"] = st.Page(programs.page, title=T("nav_programs"), icon=":material/view_timeline:",
@@ -4556,6 +4676,8 @@ def main():
         gate()
         footer()
         return
+    install_view_only()
+    ss()["_viewer"] = not can_edit()
     init_dir()
     local_backup_restore()
     here = getattr(nav, "url_path", "") or "home"
@@ -4563,6 +4685,7 @@ def main():
         page_switched()
     ss()._page = here
     db_banner()
+    view_bar()
     nav.run()
     if ss().pop("pf_dirty", False):
         dir_autosave()

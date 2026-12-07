@@ -387,6 +387,8 @@ class Working:
     def save(self, name: str = "") -> None:
         if self.data is None or h(self.data) == self.saved:
             return
+        if API.get("viewer") and API["viewer"]():   # view only: nothing is written
+            return
         docs = Docs()
         v = docs.put(self.kind, self.id, self.data, self.version, self.parent, name)
         if v:
