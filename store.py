@@ -53,6 +53,9 @@ DOCS = sa.Table(            # programs, intake records, report drafts: one JSON 
 )
 
 
+FAILS: dict = {}   # url -> (time, reason) of the last failed connection; lives with the server process
+
+
 def clean_url(url: str) -> str:
     """Postgres URLs as people paste them: the [YOUR-PASSWORD] brackets left around the password, or a
     password with @ # / % in it, which has to be escaped inside a URL."""

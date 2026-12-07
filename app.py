@@ -2131,7 +2131,8 @@ def get_store(url: str) -> Store:
     return Store(url)
 
 
-_DB_FAIL: dict = {}   # url -> (time, error): a failed connection is not tried again on every click
+import store as _store_mod   # noqa: E402
+_DB_FAIL = _store_mod.FAILS   # a failed connection is not tried again on every click (app.py reruns, store.py stays)
 
 
 def store() -> Store | None:
