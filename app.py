@@ -3784,50 +3784,117 @@ def dir_booklet_md(rows: list[dict], title: str, contacts: bool) -> str:
     return docgen.company_booklet(rows, lang(), title, contacts=contacts)
 
 
+DL_CSS = """<style>
+.st-key-dir_rows{padding-right:4px}
+[class*="st-key-dlr_"]{position:relative}
+[class*="st-key-dlb_"]{position:absolute !important;inset:0;z-index:3;margin:0 !important;width:100% !important;
+  height:100% !important}
+[class*="st-key-dlb_"] .stButton,[class*="st-key-dlb_"] .stButton>div,[class*="st-key-dlb_"] button{width:100% !important;
+  height:100% !important;min-height:0;max-width:none}
+[class*="st-key-dlr_"] .stMarkdown,[class*="st-key-dlr_"] [data-testid="stMarkdownContainer"]{margin:0 !important}
+.dl-row{margin:2px 0}
+[class*="st-key-dlb_"] button{opacity:0;cursor:pointer}
+.dl-row{display:flex;align-items:center;gap:12px;padding:8px 12px;border:1px solid transparent;border-radius:12px;
+  transition:background .16s ease,border-color .16s ease,box-shadow .16s ease,transform .16s ease}
+[class*="st-key-dlr_"]:hover .dl-row{background:#F5F8FE;border-color:#DCE6FA;transform:translateX(3px);
+  box-shadow:0 2px 8px rgba(43,101,217,.08)}
+[class*="st-key-dlr_"]:active .dl-row{transform:translateX(3px) scale(.995)}
+.dl-row.sel{background:#EBF1FD;border-color:#C9D9F8;box-shadow:inset 3px 0 0 #2B65D9}
+[class*="st-key-dlr_"]:has(button:focus-visible) .dl-row{outline:2px solid #2B65D9;outline-offset:1px}
+.dl-ava{width:38px;height:38px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;
+  font-weight:700;font-size:15px;background-size:cover;background-position:center}
+.dl-main{flex:1;min-width:0}
+.dl-top{display:flex;align-items:baseline;gap:8px;min-width:0}
+.dl-name{font-weight:600;color:#191F28;font-size:.97rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dl-kr{color:#8B95A1;font-size:.82rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:none;max-width:45%}
+.dl-sub{color:#6B7684;font-size:.86rem;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dl-side{display:flex;align-items:center;gap:8px;flex:none}
+.dl-stage{font-size:.78rem;color:#2B65D9;background:#EBF1FD;border-radius:999px;padding:2px 9px;white-space:nowrap}
+.dl-row.sel .dl-stage{background:#FFFFFF}
+.dl-chev{color:#2B65D9;font-size:1.15rem;opacity:0;transform:translateX(-4px);transition:opacity .16s,transform .16s}
+[class*="st-key-dlr_"]:hover .dl-chev,.dl-row.sel .dl-chev{opacity:1;transform:none}
+</style>"""
+
+
+def cb_dir_pick(kind: str, rid: str):
+    ss()[f"dir_sel_{kind}"] = rid
+
+
+def photo_thumbs(kind: str) -> dict:
+    """Small round pictures for the list, made once from each saved photo."""
+    import base64
+    try:
+        docs = programs.Docs().list("photo", kind, with_data=True)
+    except Exception:  # noqa: BLE001
+        return {}
+    cache = ss().setdefault("_thumbs", {})
+    out = {}
+    for d in docs:
+        img = (d.get("data") or {}).get("img") or ""
+        if not img:
+            continue
+        rid = d["id"].split(":", 1)[-1]
+        k = (rid, d.get("version"))
+        if k not in cache:
+            try:
+                from PIL import Image
+                im = Image.open(io.BytesIO(base64.b64decode(img))).convert("RGB")
+                im.thumbnail((84, 84))
+                buf = io.BytesIO()
+                im.save(buf, "JPEG", quality=82)
+                cache[k] = "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode()
+            except Exception:  # noqa: BLE001
+                cache[k] = ""
+        if cache[k]:
+            out[rid] = cache[k]
+    return out
+
+
+def dl_avatar(name: str, thumb: str) -> str:
+    if thumb:
+        return f'<div class="dl-ava" style="background-image:url({thumb})"></div>'
+    legal = {"co", "ltd", "inc", "corp", "llc", "corporation", "company", "주식회사", "주", "㈜"}
+    words = [w for w in re.split(r"[\s\-_.,()]+", str(name or "")) if w and w.lower() not in legal]
+    ini = (words[0][:1] if words else "?").upper()
+    bg, fg = AVA_COLORS[int(hashlib.md5(str(name).encode()).hexdigest(), 16) % len(AVA_COLORS)]
+    return f'<div class="dl-ava" style="background:{bg};color:{fg}">{esc(ini)}</div>'
+
+
 def dir_list(kind: str, view: pd.DataFrame, where) -> str:
-    """The list. Picking a row shows that company's profile; the pick is kept by id, not by row number."""
+    """The list: one row per company that lights up under the mouse; a click opens its profile on the right.
+    The pick is kept by id, not by row number."""
     recs = view.to_dict("records")
     ids = [r["_id"] for r in recs]
     sk = f"dir_sel_{kind}"
     cur = ss().get(sk)
     if cur not in ids:
         cur = ids[0]
-    if kind == "startup":
-        table = pd.DataFrame({
-            "name": [r.get("Company (EN)") or r.get("Company (KR)") for r in recs],
-            "kr": [r.get("Company (KR)") if r.get("Company (EN)") else "" for r in recs],
-            "stage": [company.stage_label(r.get("Stage") or "", lang()) for r in recs],
-            "tags": [company.tags_of(r.get("Tags")) for r in recs],
-            "about": [(r.get("One-liner") or str(r.get("Description") or "").split("\n")[0]).strip() for r in recs]})
-        cfg = {"name": st.column_config.TextColumn(T("dir_add_name"), width=150),
-               "kr": st.column_config.TextColumn(dir_label("Company (KR)"), width=104),
-               "stage": st.column_config.TextColumn(dir_label("Stage"), width=84),
-               "tags": st.column_config.ListColumn(T("dir_tag_filter"), width=170),
-               "about": st.column_config.TextColumn(dir_label("One-liner"), width="large")}
-    else:
-        table = pd.DataFrame({"name": [r.get("Organisation") for r in recs], "type": [r.get("Type") for r in recs],
-                              "contact": [r.get("Contact") for r in recs], "country": [r.get("Country") for r in recs]})
-        cfg = {"name": st.column_config.TextColumn(dir_label("Organisation"), width="medium"),
-               "type": st.column_config.TextColumn(dir_label("Type"), width="small"),
-               "contact": st.column_config.TextColumn(dir_label("Contact")),
-               "country": st.column_config.TextColumn(dir_label("Country"), width="small")}
-    # One click on any cell picks that company (row checkboxes are easy to miss). The picked row is tinted.
-    key = f"dir_list_{kind}_{hashlib.md5('|'.join(ids).encode()).hexdigest()[:8]}_{ss().get('dir_list_ep', 0)}"
-    try:
-        cells = list((ss().get(key) or {})["selection"]["cells"] or [])
-    except Exception:  # noqa: BLE001
-        cells = []
-    if cells:
-        c0 = cells[0]
-        r0 = c0[0] if isinstance(c0, (list, tuple)) else (c0.get("row") if isinstance(c0, dict) else None)
-        if isinstance(r0, int) and 0 <= r0 < len(ids):
-            cur = ids[r0]
-    at = ids.index(cur)
-    styled = table.style.apply(lambda row: ["background-color: #EBF1FD; color: #191F28" if row.name == at else ""
-                                            for _ in row], axis=1)
-    where.dataframe(styled, key=key, on_select="rerun", selection_mode="single-cell", hide_index=True,
-                    column_config=cfg, width="stretch", height=min(680, 38 + 35 * len(ids)), placeholder="")
-    ss()[sk] = cur
+        ss()[sk] = cur
+    thumbs = photo_thumbs(kind)
+    lg = ss().get("pf_lang_view") or lang()
+    st.html(DL_CSS)
+    with where.container(key="dir_rows", height=min(720, 8 + 76 * len(ids)), gap=None, border=False):
+        for r in recs:
+            rid = r["_id"]
+            name = dir_display_name(kind, r)
+            if kind == "startup":
+                kr = r.get("Company (KR)") if r.get("Company (EN)") else ""
+                sub = pf_in(r, "One-liner", lg) or pf_in(r, "One-liner", "en" if lg == "ko" else "ko") \
+                    or str(r.get("Description") or "").strip().split("\n")[0]
+                side = stage_text(r["Stage"]) if r.get("Stage") else ""
+            else:
+                kr = r.get("Type") or ""
+                sub = " · ".join(x for x in (r.get("Contact"), r.get("Country")) if x)
+                side = ""
+            html = (f'<div class="dl-row{" sel" if rid == cur else ""}">{dl_avatar(name, thumbs.get(rid, ""))}'
+                    f'<div class="dl-main"><div class="dl-top"><span class="dl-name">{esc(name)}</span>'
+                    + (f'<span class="dl-kr">{esc(kr)}</span>' if kr else "") + "</div>"
+                    + (f'<div class="dl-sub">{esc(sub)}</div>' if sub else "") + "</div>"
+                    f'<div class="dl-side">' + (f'<span class="dl-stage">{esc(side)}</span>' if side else "")
+                    + '<span class="dl-chev">›</span></div></div>')
+            with st.container(key=f"dlr_{rid}", gap=None):
+                st.markdown(html, unsafe_allow_html=True)
+                st.button(name, key=f"dlb_{rid}", on_click=cb_dir_pick, args=(kind, rid))
     return cur
 
 
@@ -3844,8 +3911,16 @@ PF_CSS = """<style>
 .pf-fact span{display:block;font-size:.78rem;color:#8B95A1;margin-bottom:2px}
 .pf-fact b{display:block;font-size:.98rem;font-weight:600;color:#191F28;word-break:keep-all}
 .st-key-pf_story{background:#F7F9FC;border-radius:14px;padding:18px 20px}
-.st-key-pf_story p{line-height:1.75;color:#333D4B}
+.st-key-pf_story p{line-height:1.75;color:#333D4B;word-break:keep-all}
 .st-key-pf_more_info{border:1px solid #E5E8EB;border-radius:14px;padding:16px 20px}
+.pf-kvs{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:12px 18px;margin-bottom:4px}
+.pf-kv span{display:block;font-size:.78rem;color:#8B95A1;margin-bottom:2px}
+.pf-kv div{font-size:.95rem;color:#191F28;line-height:1.55;word-break:keep-all}
+.pf-links{display:flex;flex-wrap:wrap;gap:8px}
+.pf-links a{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border:1px solid #DCE6FA;border-radius:999px;
+  background:#F5F8FE;color:#2B65D9;font-size:.9rem;text-decoration:none;transition:background .15s,border-color .15s}
+.pf-links a::before{content:"↗";font-size:.85rem}
+.pf-links a:hover{background:#EBF1FD;border-color:#2B65D9}
 .st-key-pf_hero .stMarkdownBadge[style*="242, 244, 246"]{background-color:#FFFFFF !important;
   box-shadow:inset 0 0 0 1px #E1E8F5}
 </style>"""
@@ -3906,6 +3981,7 @@ def cb_pf_photo(kind: str, rid: str, key: str):
         buf = io.BytesIO()
         im.save(buf, "JPEG", quality=86, optimize=True)
         ok = pf_photo_put(kind, rid, base64.b64encode(buf.getvalue()).decode())
+        ss().pop("_thumbs", None)
         ss().flash = ("success", T("pf_photo_saved")) if ok else ("error", T("pf_photo_fail", e="conflict"))
     except Exception as e:  # noqa: BLE001
         ss().flash = ("error", T("pf_photo_fail", e=e))
@@ -4025,64 +4101,96 @@ def cb_pf_translate(kind: str, rid: str, to: str):
         ss().flash = ("error", T("pf_translate_fail", e=e))
 
 
+GLANCE_SHORT = 320   # a longer description shows its opening first, with Read more
+
+
+def pf_glance_text(text: str, full: bool) -> tuple[str, bool]:
+    """The opening of a long text, cut at a paragraph or sentence end. Returns (text, was it cut)."""
+    text = str(text or "").strip()
+    if full or len(text) <= GLANCE_SHORT:
+        return text, False
+    paras = [p.strip() for p in re.split(r"\n\s*\n", text) if p.strip()]
+    out = ""
+    for p in paras:
+        if out and len(out) + len(p) > GLANCE_SHORT:
+            break
+        out = f"{out}\n\n{p}" if out else p
+    if len(out) > GLANCE_SHORT + 120:   # one very long paragraph: stop at a sentence end
+        cut = max(out.rfind(m, 0, GLANCE_SHORT + 40) for m in (". ", "다. ", "요. ", ".\n"))
+        out = (out[:cut + 1] if cut > 120 else out[:GLANCE_SHORT]).rstrip() + " …"
+    return out, len(out.rstrip(" …")) < len(text)
+
+
+def cb_pf_more(rid: str):
+    ss()[f"pf_full_{rid}"] = not ss().get(f"pf_full_{rid}")
+
+
+def pf_kv_html(items: list[tuple[str, str]]) -> str:
+    cells = []
+    for label, value in items:
+        lines = [x.strip() for x in str(value).splitlines() if x.strip()]
+        mails = re.findall(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", value)
+        if mails and len("".join(mails)) >= len(re.sub(r"[\s,;/]", "", value)) * 0.8:   # only addresses
+            val = "<br>".join(f'<a href="mailto:{esc(m)}">{esc(m)}</a>' for m in mails)
+        else:
+            val = "<br>".join(esc(x) for x in lines)
+        cells.append(f'<div class="pf-kv"><span>{esc(label)}</span><div>{val}</div></div>')
+    return '<div class="pf-kvs">' + "".join(cells) + "</div>"
+
+
 def pf_overview(kind: str, r: dict) -> None:
-    """Everything known about the company on one screen, read only: the story first (in Korean or English),
-    then every other field that has a value, the team's own fields included. The other tabs are for editing."""
+    """Only what someone needs at a glance: what the company does (Korean or English), who to talk to, and its
+    deck and other links. Everything else lives in the tabs, where it can also be edited."""
+    rid = r["_id"]
     if kind == "startup":
         ss().setdefault("pf_lang_view", lang())
         lg = st.segmented_control(T("pf_lang"), ["ko", "en"], key="pf_lang_view", required=True,
                                   format_func=LANG_NAME.get, label_visibility="collapsed") or "ko"
         other = "en" if lg == "ko" else "ko"
-        missing = False
-        story = []
-        for base in ("One-liner", "Description"):   # the one-liner itself is shown at the top of the profile
-            text = pf_in(r, base, lg)
-            if not text and pf_in(r, base, other):
-                missing, text = True, pf_in(r, base, other)
-            if text and base == "Description":
-                story.append((dir_label(base), text))
-        if str(r.get("Product") or "").strip():
-            story.append((dir_label("Product"), r["Product"]))
-        if story:
+        desc = pf_in(r, "Description", lg)
+        missing = not desc and bool(pf_in(r, "Description", other) or (not pf_in(r, "One-liner", lg)
+                                                                         and pf_in(r, "One-liner", other)))
+        desc = desc or pf_in(r, "Description", other)
+        full = bool(ss().get(f"pf_full_{rid}"))
+        if desc:
+            shown, cut = pf_glance_text(desc, full)
             with st.container(key="pf_story", gap="small"):
-                for i, (label, text) in enumerate(story):
-                    if i:
-                        st.space("small")
-                    st.markdown(f"**{label}**")
-                    st.markdown(pf_text(text))
+                st.markdown(f"**{dir_label('Description')}**")
+                st.markdown(pf_text(shown))
+                if cut or full:
+                    st.button(T("pf_read_less" if full else "pf_read_more"), key=f"pf_more_{rid}", type="tertiary",
+                              icon=":material/expand_less:" if full else ":material/expand_more:",
+                              on_click=cb_pf_more, args=(rid,))
+        else:
+            st.caption(T("pf_no_desc"))
         if missing:
             row = st.container(horizontal=True, vertical_alignment="center")
             row.caption(T("pf_no_trans", l=LANG_NAME[lg]))
             if ai.available():
-                row.button(T("pf_translate"), key=f"pf_tr_{r['_id']}_{lg}", icon=":material/translate:",
-                           type="tertiary", on_click=cb_pf_translate, args=(kind, r["_id"], lg))
-        if not pf_in(r, "Description", "ko") and not pf_in(r, "Description", "en"):
-            st.caption(T("pf_no_desc"))
-    shown = (PF_IN_HEADER[kind] - set(PF_TILES[kind])) | set(pf_tile_fields(kind, r))
-    items = [(f, str(r.get(f) or "").strip()) for f in dir_cols(kind)
-             if f not in shown and str(r.get(f) or "").strip()]
-    links = [(f, v) for f, v in items if all(re.match(r"https?://\S+$", x.strip()) for x in v.split() if x.strip())]
-    text = [(f, v) for f, v in items if (f, v) not in links]
-    long_ = [(f, v) for f, v in text if len(v) > 90 or v.count("\n") >= 2]
-    short = [(f, v) for f, v in text if (f, v) not in long_]
-    if not (short or long_ or links):
-        return
-    with st.container(key="pf_more_info"):
-        if short or long_:
-            st.markdown(f"**{T('pf_details')}**")
-        for i in range(0, len(short), 2):   # short answers two to a row, longer ones across the width
-            cols = st.columns(2)
-            for c, (f, v) in zip(cols, short[i:i + 2]):
-                with c:
-                    st.caption(dir_label(f))
-                    st.markdown(pf_text(v))
-        for f, v in long_:
-            st.caption(dir_label(f))
-            st.markdown(pf_text(v))
-        if links:
-            st.markdown(f"**{T('pf_links')}**")
-            st.markdown("  \n".join(f":material/link: [{md_safe(dir_label(f))}]({v.split()[0].replace(')', '%29')})"
-                                     for f, v in links))
+                row.button(T("pf_translate"), key=f"pf_tr_{rid}_{lg}", icon=":material/translate:",
+                           type="tertiary", on_click=cb_pf_translate, args=(kind, rid, lg))
+        contact = [("Contact", r.get("Contact")), ("Email", r.get("Email")), ("Phone", r.get("Phone"))]
+    else:
+        contact = [("Contact", " ".join(x for x in (r.get("Contact"), r.get("Title")) if x)),
+                   ("Email", r.get("Email")), ("Phone", r.get("Phone"))]
+    contact = [(dir_label(f), str(v).strip()) for f, v in contact if str(v or "").strip()]
+    links = []
+    for f in dir_cols(kind):
+        v = str(r.get(f) or "").strip()
+        urls = re.findall(r"https?://\S+", v)
+        if f != "Website" and urls and len(" ".join(urls)) >= len(v) * 0.6:   # the box holds a link, not a story
+            links.append((f, urls[0].rstrip(").,")))
+    if contact or links:
+        with st.container(key="pf_more_info", gap="small"):
+            if contact:
+                st.markdown(f"**{T('pf_contact_h')}**")
+                st.markdown(pf_kv_html(contact), unsafe_allow_html=True)
+            if links:
+                st.markdown(f"**{T('pf_links')}**")
+                st.markdown('<div class="pf-links">' + "".join(
+                    f'<a href="{esc(u)}" target="_blank" rel="noopener">{esc(dir_label(f))}</a>' for f, u in links)
+                    + "</div>", unsafe_allow_html=True)
+    st.caption(f":material/tab: {T('pf_glance_more')}")
 
 
 def pf_history(kind: str, r: dict) -> None:
@@ -4328,7 +4436,8 @@ def companies_page():
                       args=(kind,))
     else:
         left, right = st.columns([5, 7], gap="medium")
-        left.caption(T("dir_filtered", n=len(view), t=len(base)) if filtered else T("dir_list_hint"))
+        if filtered:
+            left.caption(T("dir_filtered", n=len(view), t=len(base)))
         rid = dir_list(kind, view, left)
         dir_profile_panel(kind, rid, right)
     if s.get("dir_renames"):
