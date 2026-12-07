@@ -55,6 +55,15 @@ STR = {
     "programs_cap": ("Every accelerator program in one place: stages and deadlines, startups, intake interviews, "
                      "results and reports.", "액셀러레이터 프로그램을 한곳에서 관리해요. 단계와 마감, 참가사, intake interview, 성과, 보고서까지."),
     "new_program": ("New program", "새 프로그램"),
+    "np_all": ("Add all {n} startups from Companies", "회사 정보의 스타트업 {n}곳 모두 참가사로 넣기"),
+    "add_all": ("Add all {n} from Companies", "회사 정보에서 {n}곳 모두 넣기"),
+    "added_all": ("{n} startups added.", "참가사 {n}곳을 넣었어요."),
+    "sched_add": ("Add to schedule", "일정 추가"),
+    "sched_name": ("What", "일정 이름"), "sched_ph": ("Offline workshop", "오프라인 워크숍"),
+    "sched_from": ("Date", "날짜"), "sched_to": ("Until (leave empty for one day)", "끝나는 날 (하루면 비워두기)"),
+    "sched_owner": ("Owner", "담당"), "sched_note": ("Note", "메모"), "sched_note_ph": ("Place, time, speakers", "장소, 시간, 연사"),
+    "sched_go": ("Add", "추가하기"), "sched_added": ("{n} added to the schedule.", "일정에 추가했어요 ({n})."),
+    "sched_need": ("Give it a name and a date.", "일정 이름과 날짜를 넣어주세요."),
     "p_name": ("Program name", "프로그램 이름"), "p_client": ("Client", "발주처"),
     "p_template": ("Template", "템플릿"), "p_start": ("Start", "시작일"), "p_end": ("End", "종료일"),
     "p_pm": ("PM", "PM"), "p_team": ("Team", "팀원"), "p_budget": ("Budget", "예산"),
@@ -1089,7 +1098,9 @@ def cb_create(example: bool = False):
         if not name:
             s.pg_flash = ("error", T("need_name"))
             return
-        d = make_program(name, s.get("np_tpl", "accel"), s.get("np_start"), s.get("np_end"), s.get("np_client", ""))
+        names = [API["dir_name"]("startup", r) for r in directory_startups()] if s.get("np_all") else []
+        d = make_program(name, s.get("np_tpl", "accel"), s.get("np_start"), s.get("np_end"), s.get("np_client", ""),
+                         names)
     pid = new_id("p")
     Docs().put("program", pid, d, 0, "", d["name"])
     for k in ("np_name", "np_client"):
@@ -1104,6 +1115,9 @@ def new_program_form():
     a, b = st.columns(2)
     a.date_input(T("p_start"), value=date.today(), key="np_start")
     b.date_input(T("p_end"), value=date.today() + timedelta(days=90), key="np_end")
+    n = len(directory_startups())
+    if n:
+        st.checkbox(T("np_all", n=n), value=True, key="np_all")
     st.button(T("create"), type="primary", on_click=cb_create)
 
 
@@ -1244,8 +1258,44 @@ def tab_overview(pid: str, d: dict):
         st.button(T("delete_prog"), on_click=cb_delete, args=(pid,), disabled=not ss().get("pg_del_ok"))
 
 
+def cb_sched_add():
+    s = ss()
+    name, start = " ".join((s.get("sc_name") or "").split()), s.get("sc_from")
+    if not name or not start:
+        s.pg_flash = ("error", T("sched_need"))
+        return
+    end = s.get("sc_to") or start
+    s["pg_sched_add"] = {"id": new_id("s"), "name": name, "status": "todo", "start": iso(start),
+                         "due": iso(max(start, end)), "owner": (s.get("sc_owner") or "").strip(),
+                         "note": (s.get("sc_note") or "").strip(), "checklist": []}
+    for k in ("sc_name", "sc_owner", "sc_note"):
+        s[k] = ""
+    s["sc_to"] = None
+
+
 def tab_stages(d: dict, g: int):
-    st.caption(T("stages_help"))
+    w = ss()["pg_w"]
+    add = ss().pop("pg_sched_add", None)
+    if add:   # an event from the form: into the list in date order, and the table starts again from it
+        st_ = list(d.get("stages") or [])
+        at = next((i for i, x in enumerate(st_) if (x.get("start") or x.get("due") or "9") > add["start"]), len(st_))
+        st_.insert(at, add)
+        d["stages"] = st_
+        for key, e in w.reg.items():
+            if key.startswith(wkey("pg_w", "stages")):
+                e["restart"] = True
+        ss().pg_flash = ("success", T("sched_added", n=add["name"]))
+        ss()["_pg_rerun"] = True
+    top = st.container(horizontal=True, vertical_alignment="center")
+    top.caption(T("stages_help"))
+    with top.popover(T("sched_add"), icon=":material/event:", type="primary"):
+        st.text_input(T("sched_name"), key="sc_name", placeholder=T("sched_ph"))
+        a, b = st.columns(2)
+        a.date_input(T("sched_from"), value=date.today() + timedelta(days=1), key="sc_from")
+        b.date_input(T("sched_to"), value=None, key="sc_to")
+        st.text_input(T("sched_owner"), key="sc_owner")
+        st.text_input(T("sched_note"), key="sc_note", placeholder=T("sched_note_ph"))
+        st.button(T("sched_go"), type="primary", on_click=cb_sched_add, key="sc_go")
     labels = [L2(v) for v in STATUS.values()]
     table_box("pg_w", st, "stages", stage_rows, STAGE_COLS, stages_to_doc(g),
               num_rows="dynamic", hide_index=True, width="stretch",
@@ -1302,10 +1352,22 @@ def tab_startups(pid: str, d: dict):
             st.page_link(API["pages"]["companies"], label=T("go_companies"))
         return
     opts = names + [n for n in (d.get("startups") or []) if n not in names]
-    k = wkey("pg_w", "startups")
+    w = ss()["pg_w"]
+    if ss().pop("pg_add_all", None) == pid:
+        have = {norm(n) for n in d.get("startups") or []}
+        new = [n for n in names if norm(n) not in have]
+        d["startups"] = list(d.get("startups") or []) + new
+        w.epochs["startups_ms"] = w.epochs.get("startups_ms", 0) + 1   # the box starts again from the list
+        ss().pg_flash = ("success", T("added_all", n=len(new)))
+        ss()["_pg_rerun"] = True
+    k = f"{wkey('pg_w', 'startups')}_{w.epochs.get('startups_ms', 0)}"
     drop_if_invalid(k, lambda v: all(n in opts for n in v or []))
     d["startups"] = st.multiselect(T("pick_startups"), opts, default=[n for n in d.get("startups") or [] if n in opts],
                                    key=k, help=T("pick_help"))
+    missing = [n for n in names if norm(n) not in {norm(x) for x in d["startups"]}]
+    if missing:
+        st.button(T("add_all", n=len(missing)), key=f"pg_addall_{pid}", icon=":material/playlist_add:",
+                  on_click=lambda: ss().__setitem__("pg_add_all", pid))
     if not d["startups"]:
         return
     match = matching_for(d)
