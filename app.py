@@ -3855,6 +3855,17 @@ AVA_COLORS = [("#EBF1FD", "#2B65D9"), ("#E6F6EE", "#0E7C45"), ("#FFF3E0", "#A352
               ("#E3F6F9", "#0B7285"), ("#FDECEC", "#C9343A")]
 
 
+def pf_tile_fields(kind: str, r: dict) -> list[str]:
+    """Key numbers shown as tiles: only short answers. A paragraph written in the Revenue box, say, stays with
+    the other details, where it has the whole width."""
+    out = []
+    for f in PF_TILES[kind]:
+        v = str(r.get(f) or "").strip()
+        if v and len(v) <= 28 and "\n" not in v:
+            out.append(f)
+    return out
+
+
 def esc(v) -> str:
     import html
     return html.escape(str(v or ""), quote=True)
@@ -3951,14 +3962,14 @@ def pf_header(kind: str, rid: str, r: dict) -> None:
             if badges:
                 st.markdown(" ".join(badges))
         with top.container(horizontal=True, horizontal_alignment="right", width="content"):
-            if kind == "startup":
-                hist = pf_history_of(r)
-                md = docgen.company_onepager(r, lang(), hist)
-                st.download_button(T("pf_onepager"), programs.deferred_hwpx(md),
-                                   programs.fname(T("pf_onepager_file", n=name)), mime=programs.HWPX_MIME,
-                                   icon=":material/description:", on_click="ignore", key=f"pf_dl_{rid}",
-                                   help=T("pf_onepager_help"))
             with st.popover("", icon=":material/more_horiz:", help=T("pf_more")):
+                if kind == "startup":
+                    md = docgen.company_onepager(r, lang(), pf_history_of(r))
+                    st.download_button(T("pf_onepager"), programs.deferred_hwpx(md),
+                                       programs.fname(T("pf_onepager_file", n=name)), mime=programs.HWPX_MIME,
+                                       icon=":material/description:", on_click="ignore", key=f"pf_dl_{rid}",
+                                       help=T("pf_onepager_help"), type="tertiary")
+                    st.divider()
                 st.markdown(f"**{T('pf_photo')}**")
                 st.caption(T("pf_photo_help"))
                 up = f"pf_photo_up_{rid}_{ss().get('pf_photo_ep', 0)}"
@@ -3973,15 +3984,14 @@ def pf_header(kind: str, rid: str, r: dict) -> None:
                           args=(kind, rid))
         if line:
             st.markdown(f'<p class="pf-line">{esc(line)}</p>', unsafe_allow_html=True)
-    tiles = [(dir_label(f), str(r.get(f)).strip()) for f in PF_TILES[kind] if str(r.get(f) or "").strip()]
+    tiles = [(dir_label(f), str(r.get(f)).strip()) for f in pf_tile_fields(kind, r)]
     if tiles:
         st.markdown('<div class="pf-facts">' + "".join(f'<div class="pf-fact"><span>{esc(a)}</span><b>{esc(b)}</b></div>'
                                                       for a, b in tiles) + "</div>", unsafe_allow_html=True)
 
 
 PF_IN_HEADER = {"startup": {"Company (EN)", "Company (KR)", "CEO", "Founded", "Location", "Website", "Stage", "Tags",
-                            "One-liner", "One-liner (KR)", "Description", "Description (KR)", "Product",
-                            "Employees", "Raised", "Revenue"},
+                            "One-liner", "One-liner (KR)", "Description", "Description (KR)", "Product"},
                 "partner": {"Organisation", "Type", "Country", "Contact", "Title", "Prefers"}}
 
 
@@ -4048,8 +4058,9 @@ def pf_overview(kind: str, r: dict) -> None:
                            type="tertiary", on_click=cb_pf_translate, args=(kind, r["_id"], lg))
         if not pf_in(r, "Description", "ko") and not pf_in(r, "Description", "en"):
             st.caption(T("pf_no_desc"))
+    shown = (PF_IN_HEADER[kind] - set(PF_TILES[kind])) | set(pf_tile_fields(kind, r))
     items = [(f, str(r.get(f) or "").strip()) for f in dir_cols(kind)
-             if f not in PF_IN_HEADER[kind] and str(r.get(f) or "").strip()]
+             if f not in shown and str(r.get(f) or "").strip()]
     links = [(f, v) for f, v in items if all(re.match(r"https?://\S+$", x.strip()) for x in v.split() if x.strip())]
     text = [(f, v) for f, v in items if (f, v) not in links]
     long_ = [(f, v) for f, v in text if len(v) > 90 or v.count("\n") >= 2]
