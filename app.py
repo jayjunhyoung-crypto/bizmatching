@@ -1645,6 +1645,24 @@ def _known_header(c: str) -> bool:
     return any(w in n for k in DIR_ALIASES for _, words in DIR_ALIASES[k] for w in words if len(w) > 2)
 
 
+def sub_header(hdr: list, row) -> list | None:
+    """The row under the header, when it is a second header row under merged cells (short labels, at least one
+    under an empty header cell). Returns the joined names, or None when it is just the first data row."""
+    cells = [str(v).strip() for v in row]
+    filled = [j for j, c in enumerate(cells) if c]
+    if len(filled) < 2 or len(filled) > max(2, len(cells) // 2):
+        return None
+    if not any(not hdr[j] for j in filled):
+        return None
+    if any(len(cells[j]) > 15 or "@" in cells[j] or re.search(r"\d{3}", cells[j]) for j in filled):
+        return None
+    out, parent = [], ""
+    for j, h in enumerate(hdr):
+        parent = h or parent
+        out.append(f"{parent} {cells[j]}".strip() if cells[j] else h)
+    return out
+
+
 def detect_header(raw: pd.DataFrame) -> pd.DataFrame:
     """Sheets often start with a title or notes. Use the row that looks most like column names as the header."""
     raw = raw.map(lambda v: "" if is_blank(v) else v)
@@ -1658,11 +1676,15 @@ def detect_header(raw: pd.DataFrame) -> pd.DataFrame:
         if score > best:
             best, best_i = score, i
     hdr, seen, cols = [str(v).strip() for v in raw.iloc[best_i]], {}, []
+    start = best_i + 1
+    sub = sub_header(hdr, raw.iloc[start]) if start < len(raw) else None
+    if sub:   # a two-row header (기업명 over 국문 | 영문): join them, '기업명 국문', '기업명 영문'
+        hdr, start = sub, start + 1
     for j, h in enumerate(hdr):
         h = h or f"Column {j + 1}"
         seen[h] = seen.get(h, 0) + 1
         cols.append(h if seen[h] == 1 else f"{h} ({seen[h]})")
-    df = raw.iloc[best_i + 1:].copy()
+    df = raw.iloc[start:].copy()
     df.columns = cols
     df = df.loc[:, [not c.startswith("Column ") or any(str(v).strip() for v in df[c]) for c in df.columns]]
     df = df[[any(str(v).strip() for v in r) for r in df.itertuples(index=False)]].reset_index(drop=True)
@@ -1677,6 +1699,7 @@ def read_book(file) -> dict:
                                na_values=["", "#N/A", "nan", "NaN"])
         out = {}
         for sn, raw in sheets.items():
+            raw = raw.map(lambda v: int(v) if isinstance(v, float) and v.is_integer() else v)   # 2025.0 -> 2025
             if raw.dropna(how="all").empty:
                 continue
             df = detect_header(raw)
@@ -3063,6 +3086,10 @@ def guess_dir(header: str, kind: str, taken: set) -> str:
         if n in {norm(f), norm(dir_label(f)), norm(DIR_LABELS["ko"].get(f, f)), norm(DIR_LABELS["en"].get(f, f))} \
                 and f not in taken:
             return f
+    if n in {"연번", "순번", "번호", "no", "no."}:
+        return "(ignore)"
+    if kind == "startup" and any(w in n for w in ("product stage", "제품 단계", "개발 단계", "trl", "기술 성숙")):
+        return "(new)"   # how far the product is, not the funding stage
     if kind == "startup" and not any(w in n for w in _CONTACT_WORDS):
         if any(w in n for w in ("대표", "ceo", "founder", "representative")):
             f = "CEO (EN)" if _EN.search(n) else "CEO"
@@ -3087,7 +3114,7 @@ def guess_dir(header: str, kind: str, taken: set) -> str:
                     best, score = f, sc
     if best:
         return best
-    if n in {"", "no", "no.", "#", "번호", "순번", "순서", "index", "sheet"} or n.startswith(("unnamed", "column ")):
+    if n in {"", "no", "no.", "#", "번호", "순번", "순서", "연번", "index", "sheet"} or n.startswith(("unnamed", "column ")):
         return "(ignore)"
     return "(new)"     # keep everything: a column we do not know becomes its own field
 
@@ -3139,7 +3166,7 @@ def cb_dir_import(kind: str):
     for i, c in enumerate(df.columns):
         f = s.get(f"dmap_{kind}_{i}_{hashlib.md5(c.encode()).hexdigest()[:6]}", "(ignore)")
         if f == "(new)":
-            f = c.strip()
+            f = " ".join(c.split())   # 'Language\n(1~5)' -> 'Language (1~5)'
             if f not in dir_cols(kind):
                 s.dir_extra[kind].append(f)
         if f != "(ignore)" and f not in out.columns:

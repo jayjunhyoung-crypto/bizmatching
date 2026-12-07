@@ -23,7 +23,8 @@ _STAGE_WORDS = [
     ("Series A", ("seriesa", "시리즈a", "around", "a라운드", "a")),
     ("Pre-seed", ("preseed", "프리시드", "프리씨드", "엔젤", "angel")),
     ("Seed", ("seed", "시드", "씨드")),
-    ("Bootstrapped", ("bootstrap", "미투자", "투자전", "투자없음", "없음", "none", "na", "해당없음", "notraised",
+    ("Bootstrapped", ("bootstrap", "미투자", "투자전", "투자없음", "투자이력없음", "투자이력무", "이력없음", "없음", "none", "na",
+                      "해당없음", "notraised",
                       "notyet", "self", "자체자금")),
 ]
 
@@ -92,5 +93,16 @@ def fields(kind: str) -> list[str]:
     return list(ORDER[kind])
 
 
+def _hangul(t: str) -> bool:
+    return any("\uac00" <= ch <= "\ud7a3" for ch in t)
+
+
 def tags_of(v) -> list[str]:
-    return [t.strip() for t in re.split(r"[,/;\n]", str(v or "")) if t.strip()]
+    """'AI, B2B' or 'AI/B2B' -> two tags. A bilingual pair ('AI / 인공지능') is one tag, written the first way."""
+    out = []
+    for piece in re.split(r"[,;\n]", str(v or "")):
+        parts = [p.strip() for p in piece.split("/") if p.strip()]
+        if len(parts) == 2 and _hangul(parts[0]) != _hangul(parts[1]):
+            parts = parts[:1]
+        out += [p for p in parts if p not in out]
+    return out
