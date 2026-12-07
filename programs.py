@@ -1167,7 +1167,7 @@ def hub():
         sm = stage_summary(d)
         with cols[i % 3].container(border=True):
             st.markdown(f"#### {d.get('name')}")
-            st.caption(" · ".join(x for x in (d.get("client"), f"{docgen.kdate(d.get('start'))} ~ {docgen.kdate(d.get('end'))}",
+            st.caption(" · ".join(x for x in (d.get("client"), period_md(d),
                                               T("n_startups", n=len(d.get('startups') or []))) if x))
             st.progress(sm["done"] / sm["n"] if sm["n"] else 0.0,
                         text=T("progress", d=sm["done"], n=sm["n"]) if sm["n"] else "")
@@ -1187,6 +1187,14 @@ def hub():
 TAB_KEYS = ("tab_overview", "tab_stages", "tab_startups", "tab_intake", "tab_kpi", "tab_report")
 
 
+def period_md(d: dict) -> str:
+    """2026. 12. 7. ~ 2027. 1. 31. for a caption. The year's dot is escaped: a line that starts "2026. " is a
+    numbered list to Markdown, which pushes the text out to the left."""
+    if not (d.get("start") or d.get("end")):
+        return ""
+    return f"{docgen.kdate(d.get('start'))} ~ {docgen.kdate(d.get('end'))}".replace(". ", "\\. ", 1)
+
+
 def program_view(pid: str):
     w = wc("pg_w", "program", pid)
     if w.data is None:
@@ -1202,7 +1210,7 @@ def program_view(pid: str):
         top2.caption(T("saved_by", when=when, who=by) if by else T("saved_at", when=when))
     st.markdown(f"## {d.get('name')}")
     sm = stage_summary(d)
-    st.caption(" · ".join(x for x in (d.get("client"), f"{docgen.kdate(d.get('start'))} ~ {docgen.kdate(d.get('end'))}",
+    st.caption(" · ".join(x for x in (d.get("client"), period_md(d),
                                       T("n_startups", n=len(d.get('startups') or [])),
                                       T("progress", d=sm["done"], n=sm["n"]) if sm["n"] else "") if x))
     # The open tab survives reruns (it is tracked by key) and coming back from another page (remembered here).
