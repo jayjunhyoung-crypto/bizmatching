@@ -3831,55 +3831,164 @@ def dir_list(kind: str, view: pd.DataFrame, where) -> str:
     return cur
 
 
+PF_CSS = """<style>
+.st-key-pf_hero{background:linear-gradient(135deg,#EAF1FE 0%,#F5F8FD 55%,#FFFFFF 100%);border:1px solid #E1E8F5;
+  border-radius:16px;padding:22px 24px 20px 24px}
+.pf-ava{width:76px;height:76px;border-radius:50%;background-size:cover;background-position:center;flex:none;
+  box-shadow:0 0 0 3px #FFFFFF,0 2px 10px rgba(25,31,40,.10)}
+.pf-ini{display:flex;align-items:center;justify-content:center;font-weight:700;font-size:28px;letter-spacing:-.5px}
+.pf-name{font-size:1.6rem;font-weight:700;color:#191F28;line-height:1.25;margin:0 0 2px 0;word-break:keep-all}
+.pf-line{font-size:1.06rem;line-height:1.6;color:#333D4B;margin:14px 0 0 0;font-weight:500;word-break:keep-all}
+.pf-facts{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin:2px 0 4px 0}
+.pf-fact{background:#FFFFFF;border:1px solid #E5E8EB;border-radius:12px;padding:10px 14px}
+.pf-fact span{display:block;font-size:.78rem;color:#8B95A1;margin-bottom:2px}
+.pf-fact b{display:block;font-size:.98rem;font-weight:600;color:#191F28;word-break:keep-all}
+.st-key-pf_story{background:#F7F9FC;border-radius:14px;padding:18px 20px}
+.st-key-pf_story p{line-height:1.75;color:#333D4B}
+.st-key-pf_more_info{border:1px solid #E5E8EB;border-radius:14px;padding:16px 20px}
+.st-key-pf_hero .stMarkdownBadge[style*="242, 244, 246"]{background-color:#FFFFFF !important;
+  box-shadow:inset 0 0 0 1px #E1E8F5}
+</style>"""
+
+PF_TILES = {"startup": ["Founded", "Employees", "Location", "Raised", "Revenue"], "partner": []}
+AVA_COLORS = [("#EBF1FD", "#2B65D9"), ("#E6F6EE", "#0E7C45"), ("#FFF3E0", "#A35200"), ("#F1EDFF", "#5B3FD6"),
+              ("#E3F6F9", "#0B7285"), ("#FDECEC", "#C9343A")]
+
+
+def esc(v) -> str:
+    import html
+    return html.escape(str(v or ""), quote=True)
+
+
+def pf_photo(kind: str, rid: str) -> str:
+    """The company's photo (a CEO headshot or a logo) as a data URL, or '' when there is none."""
+    try:
+        d, _, _ = programs.Docs().get("photo", f"{kind}:{rid}")
+    except Exception:  # noqa: BLE001
+        return ""
+    img = (d or {}).get("img") or ""
+    return f"data:image/jpeg;base64,{img}" if img else ""
+
+
+def pf_photo_put(kind: str, rid: str, img: str) -> bool:
+    docs = programs.Docs()
+    for _ in range(3):   # someone changed it at the same moment: take their version and try again
+        if docs.put("photo", f"{kind}:{rid}", {"img": img}, docs.version("photo", f"{kind}:{rid}"), kind) is not None:
+            return True
+        if docs.S:
+            docs.S.forget()
+    return False
+
+
+def cb_pf_photo(kind: str, rid: str, key: str):
+    """A picture comes in any size and orientation; it is kept as a small square JPEG."""
+    import base64
+    from PIL import Image, ImageOps
+    f = ss().get(key)
+    if not f:
+        return
+    try:
+        im = ImageOps.exif_transpose(Image.open(f)).convert("RGB")
+        side = min(im.size)
+        left, top = (im.width - side) // 2, max(0, (im.height - side) // 3)   # faces sit in the upper part
+        im = im.crop((left, top, left + side, top + side)).resize((320, 320), Image.LANCZOS)
+        buf = io.BytesIO()
+        im.save(buf, "JPEG", quality=86, optimize=True)
+        ok = pf_photo_put(kind, rid, base64.b64encode(buf.getvalue()).decode())
+        ss().flash = ("success", T("pf_photo_saved")) if ok else ("error", T("pf_photo_fail", e="conflict"))
+    except Exception as e:  # noqa: BLE001
+        ss().flash = ("error", T("pf_photo_fail", e=e))
+    ss().pf_photo_ep = ss().get("pf_photo_ep", 0) + 1   # a fresh, empty upload box
+
+
+def cb_pf_photo_remove(kind: str, rid: str):
+    if pf_photo_put(kind, rid, ""):
+        ss().flash = ("success", T("pf_photo_removed"))
+
+
+def pf_avatar(kind: str, name: str, photo: str) -> str:
+    if photo:
+        return f'<div class="pf-ava" role="img" aria-label="{esc(name)}" style="background-image:url({photo})"></div>'
+    legal = {"co", "ltd", "inc", "corp", "llc", "corporation", "company", "주식회사", "주", "㈜"}
+    words = [w for w in re.split(r"[\s\-_.,()]+", str(name or "")) if w and w.lower() not in legal]
+    if words and all(ord(w[0]) < 128 for w in words[:2]) and len(words) > 1:
+        ini = (words[0][0] + words[1][0]).upper()
+    else:
+        ini = (words[0][:1] if words else "?").upper()
+    bg, fg = AVA_COLORS[int(hashlib.md5(str(name).encode()).hexdigest(), 16) % len(AVA_COLORS)]
+    return f'<div class="pf-ava pf-ini" style="background:{bg};color:{fg}">{esc(ini)}</div>'
+
+
 def pf_header(kind: str, rid: str, r: dict) -> None:
+    """The top of a profile: photo, name, who and where, stage and fields, the one-liner, then key numbers."""
     name = dir_display_name(kind, r)
-    top = st.container(horizontal=True, vertical_alignment="top", gap="medium")
-    with top.container(gap="small"):
-        st.markdown(f"### {md_safe(name)}")
-        if kind == "startup":
-            bits = [r.get("Company (KR)") if r.get("Company (EN)") else "",
-                    f"{T('pf_ceo')} {r['CEO']}" if r.get("CEO") else "",
-                    f"{T('pf_founded')} {r['Founded']}" if r.get("Founded") else "", r.get("Location") or ""]
-            badges = ([f":blue-badge[:material/trending_up: {md_safe(stage_text(r['Stage']))}]"] if r.get("Stage") else []) \
-                + [f":gray-badge[{md_safe(t)}]" for t in company.tags_of(r.get("Tags"))[:8]]
-            lg = ss().get("pf_lang_view") or lang()
-            line = pf_in(r, "One-liner", lg) or pf_in(r, "One-liner", "en" if lg == "ko" else "ko")
-        else:
-            bits = [r.get("Type") or "", r.get("Country") or "",
-                    " ".join(x for x in (r.get("Contact"), r.get("Title")) if x)]
-            badges = [f":gray-badge[{md_safe(t)}]" for t in company.tags_of(r.get("Prefers"))[:8]]
-            line = ""
-        bits = [md_safe(b) for b in bits if b]
-        web = str(r.get("Website") or "").strip()
-        if web and " " not in web and "." in web:
-            url = web if web.lower().startswith(("http://", "https://")) else f"https://{web}"
-            bits.append(f"[{md_safe(web.split('://')[-1].rstrip('/'))}]({url.replace(')', '%29')})")
-        if bits:
-            st.caption(" · ".join(bits))
-        if badges:
-            st.markdown(" ".join(badges))
+    photo = pf_photo(kind, rid)
+    with st.container(key="pf_hero"):
+        top = st.container(horizontal=True, vertical_alignment="center", gap="medium")
+        with top.container(width="content"):
+            st.markdown(pf_avatar(kind, name, photo), unsafe_allow_html=True)
+        with top.container(gap="small"):
+            st.markdown(f'<div class="pf-name">{esc(name)}</div>', unsafe_allow_html=True)
+            if kind == "startup":
+                bits = [r.get("Company (KR)") if r.get("Company (EN)") else "",
+                        f"{T('pf_ceo')} {r['CEO']}" if r.get("CEO") else ""]
+                badges = ([f":blue-badge[:material/trending_up: {md_safe(stage_text(r['Stage']))}]"]
+                          if r.get("Stage") else []) + [f":gray-badge[{md_safe(t)}]" for t in company.tags_of(r.get("Tags"))[:6]]
+                lg = ss().get("pf_lang_view") or lang()
+                line = pf_in(r, "One-liner", lg) or pf_in(r, "One-liner", "en" if lg == "ko" else "ko")
+            else:
+                bits = [r.get("Type") or "", r.get("Country") or "",
+                        " ".join(x for x in (r.get("Contact"), r.get("Title")) if x)]
+                badges = [f":gray-badge[{md_safe(t)}]" for t in company.tags_of(r.get("Prefers"))[:6]]
+                line = ""
+            bits = [md_safe(b) for b in bits if b]
+            web = str(r.get("Website") or "").strip()
+            if web and " " not in web and "." in web:
+                url = web if web.lower().startswith(("http://", "https://")) else f"https://{web}"
+                bits.append(f"[:material/language: {md_safe(web.split('://')[-1].rstrip('/'))}]({url.replace(')', '%29')})")
+            if bits:
+                st.caption(" · ".join(bits))
+            if badges:
+                st.markdown(" ".join(badges))
+        with top.container(horizontal=True, horizontal_alignment="right", width="content"):
+            if kind == "startup":
+                hist = pf_history_of(r)
+                md = docgen.company_onepager(r, lang(), hist)
+                st.download_button(T("pf_onepager"), programs.deferred_hwpx(md),
+                                   programs.fname(T("pf_onepager_file", n=name)), mime=programs.HWPX_MIME,
+                                   icon=":material/description:", on_click="ignore", key=f"pf_dl_{rid}",
+                                   help=T("pf_onepager_help"))
+            with st.popover("", icon=":material/more_horiz:", help=T("pf_more")):
+                st.markdown(f"**{T('pf_photo')}**")
+                st.caption(T("pf_photo_help"))
+                up = f"pf_photo_up_{rid}_{ss().get('pf_photo_ep', 0)}"
+                st.file_uploader(T("pf_photo_up"), type=["jpg", "jpeg", "png", "webp"], key=up,
+                                 on_change=cb_pf_photo, args=(kind, rid, up), label_visibility="collapsed")
+                if photo:
+                    st.button(T("pf_photo_remove"), key=f"pf_photo_rm_{rid}", icon=":material/hide_image:",
+                              type="tertiary", on_click=cb_pf_photo_remove, args=(kind, rid))
+                st.divider()
+                st.caption(T("pf_delete_q", n=name))
+                st.button(T("pf_delete_go"), key=f"pf_del_{rid}", icon=":material/delete:", on_click=cb_dir_delete,
+                          args=(kind, rid))
         if line:
-            st.markdown(md_safe(line))
-    with top.container(horizontal=True, horizontal_alignment="right", width="content"):
-        if kind == "startup":
-            hist = pf_history_of(r)
-            md = docgen.company_onepager(r, lang(), hist)
-            st.download_button(T("pf_onepager"), programs.deferred_hwpx(md), programs.fname(T("pf_onepager_file", n=name)),
-                               mime=programs.HWPX_MIME, icon=":material/description:", on_click="ignore",
-                               key=f"pf_dl_{rid}", help=T("pf_onepager_help"))
-        with st.popover("", icon=":material/more_horiz:", help=T("pf_more")):
-            st.caption(T("pf_delete_q", n=name))
-            st.button(T("pf_delete_go"), key=f"pf_del_{rid}", icon=":material/delete:", on_click=cb_dir_delete,
-                      args=(kind, rid))
+            st.markdown(f'<p class="pf-line">{esc(line)}</p>', unsafe_allow_html=True)
+    tiles = [(dir_label(f), str(r.get(f)).strip()) for f in PF_TILES[kind] if str(r.get(f) or "").strip()]
+    if tiles:
+        st.markdown('<div class="pf-facts">' + "".join(f'<div class="pf-fact"><span>{esc(a)}</span><b>{esc(b)}</b></div>'
+                                                      for a, b in tiles) + "</div>", unsafe_allow_html=True)
 
 
 PF_IN_HEADER = {"startup": {"Company (EN)", "Company (KR)", "CEO", "Founded", "Location", "Website", "Stage", "Tags",
-                            "One-liner", "One-liner (KR)", "Description", "Description (KR)", "Product"},
+                            "One-liner", "One-liner (KR)", "Description", "Description (KR)", "Product",
+                            "Employees", "Raised", "Revenue"},
                 "partner": {"Organisation", "Type", "Country", "Contact", "Title", "Prefers"}}
 
 
 def pf_text(v) -> str:
-    return "  \n".join(md_safe(x.strip()) for x in str(v).splitlines() if x.strip())
+    """Line breaks kept, and a blank line still starts a new paragraph."""
+    paras = re.split(r"\n\s*\n", str(v or "").strip())
+    return "\n\n".join("  \n".join(md_safe(x.strip()) for x in p.splitlines() if x.strip()) for p in paras if p.strip())
 
 
 LANG_NAME = {"ko": "한국어", "en": "English"}
@@ -3915,22 +4024,28 @@ def pf_overview(kind: str, r: dict) -> None:
                                   format_func=LANG_NAME.get, label_visibility="collapsed") or "ko"
         other = "en" if lg == "ko" else "ko"
         missing = False
+        story = []
         for base in ("One-liner", "Description"):   # the one-liner itself is shown at the top of the profile
             text = pf_in(r, base, lg)
             if not text and pf_in(r, base, other):
                 missing, text = True, pf_in(r, base, other)
             if text and base == "Description":
-                st.markdown(f"**{dir_label(base)}**")
-                st.markdown(pf_text(text))
+                story.append((dir_label(base), text))
+        if str(r.get("Product") or "").strip():
+            story.append((dir_label("Product"), r["Product"]))
+        if story:
+            with st.container(key="pf_story", gap="small"):
+                for i, (label, text) in enumerate(story):
+                    if i:
+                        st.space("small")
+                    st.markdown(f"**{label}**")
+                    st.markdown(pf_text(text))
         if missing:
             row = st.container(horizontal=True, vertical_alignment="center")
             row.caption(T("pf_no_trans", l=LANG_NAME[lg]))
             if ai.available():
                 row.button(T("pf_translate"), key=f"pf_tr_{r['_id']}_{lg}", icon=":material/translate:",
                            type="tertiary", on_click=cb_pf_translate, args=(kind, r["_id"], lg))
-        if str(r.get("Product") or "").strip():
-            st.markdown(f"**{dir_label('Product')}**")
-            st.markdown(pf_text(r["Product"]))
         if not pf_in(r, "Description", "ko") and not pf_in(r, "Description", "en"):
             st.caption(T("pf_no_desc"))
     items = [(f, str(r.get(f) or "").strip()) for f in dir_cols(kind)
@@ -3939,21 +4054,24 @@ def pf_overview(kind: str, r: dict) -> None:
     text = [(f, v) for f, v in items if (f, v) not in links]
     long_ = [(f, v) for f, v in text if len(v) > 90 or v.count("\n") >= 2]
     short = [(f, v) for f, v in text if (f, v) not in long_]
-    if short or long_:
-        st.markdown(f"**{T('pf_details')}**")
-    for i in range(0, len(short), 2):   # short answers two to a row, longer ones across the width
-        cols = st.columns(2)
-        for c, (f, v) in zip(cols, short[i:i + 2]):
-            with c:
-                st.caption(dir_label(f))
-                st.markdown(pf_text(v))
-    for f, v in long_:
-        st.caption(dir_label(f))
-        st.markdown(pf_text(v))
-    if links:
-        st.markdown(f"**{T('pf_links')}**")
-        st.markdown("  \n".join(f":material/link: [{md_safe(dir_label(f))}]({v.split()[0].replace(')', '%29')})"
-                                 for f, v in links))
+    if not (short or long_ or links):
+        return
+    with st.container(key="pf_more_info"):
+        if short or long_:
+            st.markdown(f"**{T('pf_details')}**")
+        for i in range(0, len(short), 2):   # short answers two to a row, longer ones across the width
+            cols = st.columns(2)
+            for c, (f, v) in zip(cols, short[i:i + 2]):
+                with c:
+                    st.caption(dir_label(f))
+                    st.markdown(pf_text(v))
+        for f, v in long_:
+            st.caption(dir_label(f))
+            st.markdown(pf_text(v))
+        if links:
+            st.markdown(f"**{T('pf_links')}**")
+            st.markdown("  \n".join(f":material/link: [{md_safe(dir_label(f))}]({v.split()[0].replace(')', '%29')})"
+                                     for f, v in links))
 
 
 def pf_history(kind: str, r: dict) -> None:
@@ -3992,6 +4110,7 @@ def dir_profile_panel(kind: str, rid: str, where) -> None:
     if not r:
         return
     reg = {k: e for k, e in (ss().get("pf_reg") or {}).items() if k in ss()}   # last run's boxes, one run more
+    st.html(PF_CSS)
     with where.container(border=True):
         pf_header(kind, rid, r)
         groups = [(g, list(fs)) for g, fs in company.GROUPS[kind]]
