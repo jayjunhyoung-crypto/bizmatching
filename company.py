@@ -63,16 +63,16 @@ def stage_counts(values) -> list[tuple[str, int]]:
 ORDER = {
     "startup": ["Company (EN)", "Company (KR)", "Stage", "Tags", "One-liner", "One-liner (KR)", "CEO", "CEO (EN)", "Founded", "Employees",
                 "Location", "Website", "Biz No.", "Description", "Description (KR)", "Product", "Revenue", "Raised", "Last round", "Investors",
-                "Raising", "Global", "IP", "Contact", "Email", "Phone", "Presenter", "Booth", "Deck", "Notes"],
+                "Raising", "Global", "IP", "Contact", "Email", "Phone", "Presenter", "Booth", "Deck", "Logo", "Notes"],
     "partner": ["Organisation", "Type", "Contact", "Title", "Email", "Phone", "Country", "Prefers", "Only meets",
-                "Excludes", "Website", "Notes"],
+                "Excludes", "Website", "Logo", "Notes"],
 }
 
 # How a profile groups them, one tab each. Fields the team added go to the notes tab.
 GROUPS = {
     "startup": [
         ("basic", ["Company (EN)", "Company (KR)", "CEO", "CEO (EN)", "Founded", "Employees", "Location", "Biz No.",
-                   "Website"]),
+                   "Website", "Logo"]),
         ("business", ["One-liner", "One-liner (KR)", "Tags", "Description", "Description (KR)", "Product", "Global",
                       "IP"]),
         ("invest", ["Stage", "Raised", "Last round", "Revenue", "Investors", "Raising"]),
@@ -80,14 +80,14 @@ GROUPS = {
         ("notes", ["Notes"]),
     ],
     "partner": [
-        ("basic", ["Organisation", "Type", "Country", "Website"]),
+        ("basic", ["Organisation", "Type", "Country", "Website", "Logo"]),
         ("people", ["Contact", "Title", "Email", "Phone"]),
         ("match", ["Prefers", "Only meets", "Excludes"]),
         ("notes", ["Notes"]),
     ],
 }
 LONG = {"Description", "Description (KR)", "Product", "Global", "IP", "Investors", "Raising", "Notes"}   # several lines
-WIDE = {"One-liner", "One-liner (KR)", "Tags", "Prefers", "Only meets", "Excludes"}                     # one line, full width
+WIDE = {"One-liner", "One-liner (KR)", "Tags", "Prefers", "Only meets", "Excludes", "Logo"}                     # one line, full width
 
 
 def fields(kind: str) -> list[str]:

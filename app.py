@@ -3919,6 +3919,8 @@ DL_CSS = """<style>
 [class*="st-key-dlr_"]:has(button:focus-visible) .dl-row{outline:2px solid #2B65D9;outline-offset:1px}
 .dl-ava{width:38px;height:38px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;
   font-weight:700;font-size:15px;background-size:cover;background-position:center}
+.dl-logo{width:52px;border-radius:10px;background-color:#FFFFFF;background-size:86% auto;background-repeat:no-repeat;
+  box-shadow:inset 0 0 0 1px #E5E8EB}
 .dl-main{flex:1;min-width:0}
 .dl-top{display:flex;align-items:baseline;gap:8px;min-width:0}
 .dl-name{font-weight:600;color:#191F28;font-size:.97rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -3966,9 +3968,11 @@ def photo_thumbs(kind: str) -> dict:
     return out
 
 
-def dl_avatar(name: str, thumb: str) -> str:
+def dl_avatar(name: str, thumb: str, logo: str = "") -> str:
     if thumb:
         return f'<div class="dl-ava" style="background-image:url({thumb})"></div>'
+    if logo:
+        return f'<div class="dl-ava dl-logo" style="background-image:url({logo})"></div>'
     legal = {"co", "ltd", "inc", "corp", "llc", "corporation", "company", "주식회사", "주", "㈜"}
     words = [w for w in re.split(r"[\s\-_.,()]+", str(name or "")) if w and w.lower() not in legal]
     ini = (words[0][:1] if words else "?").upper()
@@ -3987,6 +3991,7 @@ def dir_list(kind: str, view: pd.DataFrame, where) -> str:
         cur = ids[0]
         ss()[sk] = cur
     thumbs = photo_thumbs(kind)
+    logos = logos_for([str(r.get("Logo") or "").strip() for r in recs if r["_id"] not in thumbs])
     lg = ss().get("pf_lang_view") or lang()
     st.html(DL_CSS)
     with where.container(key="dir_rows", height=min(720, 8 + 76 * len(ids)), gap=None, border=False):
@@ -4004,7 +4009,8 @@ def dir_list(kind: str, view: pd.DataFrame, where) -> str:
                 sub = (T("pt_wanted_by", n=want) if want else
                        " · ".join(x for x in (r.get("Contact"), r.get("Country")) if x))
                 side = ""
-            html = (f'<div class="dl-row{" sel" if rid == cur else ""}">{dl_avatar(name, thumbs.get(rid, ""))}'
+            html = (f'<div class="dl-row{" sel" if rid == cur else ""}">'
+                    f'{dl_avatar(name, thumbs.get(rid, ""), logos.get(str(r.get("Logo") or "").strip(), ""))}'
                     f'<div class="dl-main"><div class="dl-top"><span class="dl-name">{esc(name)}</span>'
                     + (f'<span class="dl-kr">{esc(kr)}</span>' if kr else "") + "</div>"
                     + (f'<div class="dl-sub">{esc(sub)}</div>' if sub else "") + "</div>"
@@ -4021,6 +4027,8 @@ PF_CSS = """<style>
   border-radius:16px;padding:22px 24px 20px 24px}
 .pf-ava{width:76px;height:76px;border-radius:50%;background-size:cover;background-position:center;flex:none;
   box-shadow:0 0 0 3px #FFFFFF,0 2px 10px rgba(25,31,40,.10)}
+.pf-logo{border-radius:16px;width:112px;background-color:#FFFFFF;background-size:80% auto;
+  background-repeat:no-repeat}
 .pf-ini{display:flex;align-items:center;justify-content:center;font-weight:700;font-size:28px;letter-spacing:-.5px}
 .pf-name{font-size:1.6rem;font-weight:700;color:#191F28;line-height:1.25;margin:0 0 2px 0;word-break:keep-all}
 .pf-line{font-size:1.06rem;line-height:1.6;color:#333D4B;margin:14px 0 0 0;font-weight:500;word-break:keep-all}
@@ -4062,6 +4070,53 @@ def pf_tile_fields(kind: str, r: dict) -> list[str]:
 def esc(v) -> str:
     import html
     return html.escape(str(v or ""), quote=True)
+
+
+@st.cache_resource(show_spinner=False)
+def _logo_cache() -> dict:
+    return {}
+
+
+def _logo_fetch(url: str) -> str:
+    """A logo picture from its address, fetched by the server (sites often refuse pictures shown straight from
+    another page), made at most 240 px wide, as a data URL; '' when it cannot be had."""
+    import base64
+    import urllib.request
+    from PIL import Image
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (Cohort)", "Accept": "image/*"})
+    raw = urllib.request.urlopen(req, timeout=5).read(4_000_000)
+    im = Image.open(io.BytesIO(raw))
+    im = im.convert("RGBA") if im.mode not in ("RGBA", "LA") else im.convert("RGBA")
+    im.thumbnail((240, 240))
+    buf = io.BytesIO()
+    im.save(buf, "PNG", optimize=True)
+    return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
+
+
+def logos_for(urls) -> dict:
+    """url -> data URL for every logo asked for, fetched side by side the first time; a failed one is tried
+    again after an hour."""
+    cache = _logo_cache()
+    now = _time.time()
+    todo = [u for u in dict.fromkeys(u for u in urls if u and u.startswith("http"))
+            if u not in cache or (not cache[u][1] and now - cache[u][0] > 3600)]
+    if todo:
+        from concurrent.futures import ThreadPoolExecutor
+
+        def one(u):
+            try:
+                return u, _logo_fetch(u)
+            except Exception:  # noqa: BLE001
+                return u, ""
+        with ThreadPoolExecutor(max_workers=12) as ex:
+            for u, d in ex.map(one, todo):
+                cache[u] = (now, d)
+    return {u: cache[u][1] for u in urls if u in cache and cache[u][1]}
+
+
+def pf_logo(r: dict) -> str:
+    u = str(r.get("Logo") or "").strip()
+    return logos_for([u]).get(u, "") if u else ""
 
 
 def pf_photo(kind: str, rid: str) -> str:
@@ -4111,9 +4166,11 @@ def cb_pf_photo_remove(kind: str, rid: str):
         ss().flash = ("success", T("pf_photo_removed"))
 
 
-def pf_avatar(kind: str, name: str, photo: str) -> str:
+def pf_avatar(kind: str, name: str, photo: str, logo: str = "") -> str:
     if photo:
         return f'<div class="pf-ava" role="img" aria-label="{esc(name)}" style="background-image:url({photo})"></div>'
+    if logo:
+        return f'<div class="pf-ava pf-logo" role="img" aria-label="{esc(name)}" style="background-image:url({logo})"></div>'
     legal = {"co", "ltd", "inc", "corp", "llc", "corporation", "company", "주식회사", "주", "㈜"}
     words = [w for w in re.split(r"[\s\-_.,()]+", str(name or "")) if w and w.lower() not in legal]
     if words and all(ord(w[0]) < 128 for w in words[:2]) and len(words) > 1:
@@ -4131,7 +4188,7 @@ def pf_header(kind: str, rid: str, r: dict) -> None:
     with st.container(key="pf_hero"):
         top = st.container(horizontal=True, vertical_alignment="center", gap="medium")
         with top.container(width="content"):
-            st.markdown(pf_avatar(kind, name, photo), unsafe_allow_html=True)
+            st.markdown(pf_avatar(kind, name, photo, "" if photo else pf_logo(r)), unsafe_allow_html=True)
         with top.container(gap="small"):
             st.markdown(f'<div class="pf-name">{esc(name)}</div>', unsafe_allow_html=True)
             if kind == "startup":
@@ -4303,7 +4360,7 @@ def pf_overview(kind: str, r: dict) -> None:
     for f in dir_cols(kind):
         v = str(r.get(f) or "").strip()
         urls = re.findall(r"https?://\S+", v)
-        if f != "Website" and urls and len(" ".join(urls)) >= len(v) * 0.6:   # the box holds a link, not a story
+        if f not in ("Website", "Logo") and urls and len(" ".join(urls)) >= len(v) * 0.6:   # the box holds a link, not a story
             links.append((f, urls[0].rstrip(").,")))
     if contact or links:
         with st.container(key="pf_more_info", gap="small"):
