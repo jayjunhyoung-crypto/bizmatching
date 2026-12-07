@@ -256,6 +256,10 @@ S = {
                        "회사명, 대표자 or 투자 단계 are matched by themselves, and anything else is kept as a field of its own.",
                        "정리해둔 엑셀 파일을 올리거나 셀을 그대로 붙여넣어 주세요 (첫 줄은 제목). 회사명, 대표자, 투자 단계 같은 칸은 "
                        "알아서 맞추고, 그 밖의 칸도 새 항목으로 그대로 들어와요."),
+    "pf_overview": ("At a glance", "한눈에 보기"),
+    "pf_details": ("Details", "세부 정보"),
+    "pf_no_desc": ("No company description yet. Add one in the Business tab, or bring in a sheet with a 회사 소개 column.",
+                   "아직 회사 소개가 없어요. 사업 탭에서 쓰거나, 회사 소개 칸이 있는 엑셀을 올리면 채워져요."),
     "pf_basic": ("Basics", "기본 정보"), "pf_business": ("Business", "사업"), "pf_invest": ("Funding", "투자"),
     "pf_contact": ("Contact and events", "연락처·행사"), "pf_people": ("Contact", "담당자"),
     "pf_match": ("Matching rules", "매칭 조건"), "pf_notes": ("Notes", "메모"),
@@ -389,6 +393,19 @@ S = {
                "or connect a team database (see README) so the whole team shares events.",
                "개인 모드: 작업 내용은 이 브라우저 탭에만 있어요. 프로젝트 저장으로 보관하거나, 팀 데이터베이스를 연결하면 "
                "팀 전체가 같은 행사를 함께 써요 (README 참고)."),
+    "db_down": ("The team workspace is set up but could not be reached, so for now your work is saved only in this "
+                "browser. {e}",
+                "팀 작업공간에 연결하지 못해서 지금은 이 브라우저에만 저장되고 있어요. {e}"),
+    "db_err_password": ("The database password in Secrets is wrong. Check the part between ':' and '@' in the "
+                        "address, without the [ ] brackets.",
+                        "Secrets 주소 안의 데이터베이스 비밀번호가 틀렸어요. 주소에서 ':' 와 '@' 사이 비밀번호를 대괄호 없이 넣었는지 확인해주세요."),
+    "db_err_blocked": ("Too many wrong passwords in a row, so Supabase is refusing for a moment. Fix the password, "
+                       "then try again in a minute.",
+                       "비밀번호가 여러 번 틀려서 Supabase가 잠깐 접속을 막았어요. 비밀번호를 고치고 1분 뒤에 다시 열어주세요."),
+    "db_err_host": ("The database address cannot be found. Copy the Session pooler address again.",
+                    "데이터베이스 주소를 찾을 수 없어요. Session pooler 주소를 다시 복사해 넣어주세요."),
+    "db_err_timeout": ("The database did not answer in time. If the Supabase project is paused, resume it.",
+                       "데이터베이스가 응답하지 않아요. Supabase 프로젝트가 일시정지 상태면 다시 켜주세요."),
     "ws_db_error": ("Could not connect to the team database: {e}", "팀 데이터베이스에 연결하지 못했어요: {e}"),
     "ws_missing": ("That event no longer exists.", "그 행사는 이미 삭제됐어요."),
     "ws_created": ("Created {name}", "{name} 행사를 만들었어요"),

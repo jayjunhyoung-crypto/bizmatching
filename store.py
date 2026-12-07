@@ -53,9 +53,27 @@ DOCS = sa.Table(            # programs, intake records, report drafts: one JSON 
 )
 
 
+def clean_url(url: str) -> str:
+    """Postgres URLs as people paste them: the [YOUR-PASSWORD] brackets left around the password, or a
+    password with @ # / % in it, which has to be escaped inside a URL."""
+    from urllib.parse import quote, unquote
+    url = url.strip().strip('"').strip("'").strip()
+    if "://" not in url or "@" not in url:
+        return url
+    scheme, rest = url.split("://", 1)
+    userinfo, hostpart = rest.rsplit("@", 1)
+    if ":" not in userinfo:
+        return url
+    user, pw = userinfo.split(":", 1)
+    pw = pw.strip()
+    if pw.startswith("[") and pw.endswith("]"):
+        pw = pw[1:-1].strip()
+    return f"{scheme}://{user}:{quote(unquote(pw), safe='')}@{hostpart}"
+
+
 class Store:
     def __init__(self, url: str):
-        url = url.strip()
+        url = clean_url(url)
         for pre in ("postgres://", "postgresql://"):   # use the psycopg 3 driver for plain Postgres URLs
             if url.startswith(pre):
                 url = "postgresql+psycopg://" + url[len(pre):]

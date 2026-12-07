@@ -2131,15 +2131,49 @@ def get_store(url: str) -> Store:
     return Store(url)
 
 
+_DB_FAIL: dict = {}   # url -> (time, error): a failed connection is not tried again on every click
+
+
 def store() -> Store | None:
     url = _secret("database", "url")
     if not url:
         return None
-    try:
-        return get_store(url)
-    except Exception as e:  # noqa: BLE001
-        ss().db_error = str(e)
+    hit = _DB_FAIL.get(url)
+    if hit and _time.time() - hit[0] < 60:   # retrying at once would only get the pooler to block us longer
+        ss().db_error = hit[1]
         return None
+    try:
+        S = get_store(url)
+        _DB_FAIL.pop(url, None)
+        ss().pop("db_error", None)
+        return S
+    except Exception as e:  # noqa: BLE001
+        msg = db_error_text(e)
+        _DB_FAIL[url] = (_time.time(), msg)
+        ss().db_error = msg
+        return None
+
+
+def db_error_text(e: Exception) -> str:
+    """The reason in plain words, without the address (it holds the password)."""
+    raw = str(getattr(e, "orig", None) or e)
+    low = raw.lower()
+    if "password authentication failed" in low or "auth_error" in low or "authentication" in low:
+        return T("db_err_password")
+    if "circuit breaker" in low or "temporarily blocked" in low:
+        return T("db_err_blocked")
+    if "could not translate host" in low or "name or service not known" in low or "nodename" in low:
+        return T("db_err_host")
+    if "timeout" in low or "timed out" in low:
+        return T("db_err_timeout")
+    return re.sub(r"postgres(ql)?(\+\w+)?://\S+", "postgresql://…", raw.splitlines()[0])[:200]
+
+
+def db_banner() -> None:
+    """The team database is set up but cannot be reached: say so on every page, and that work stays in this
+    browser for now, instead of quietly working as personal mode."""
+    if _secret("database", "url") and not store():
+        st.error(T("db_down", e=ss().get("db_error", "")), icon=":material/cloud_off:")
 
 
 def auth_on() -> bool:
@@ -2887,9 +2921,11 @@ DIR_ALIASES = {  # field -> words that identify its header (Korean and English).
         ("Website", ("website", "홈페이지", "웹사이트", "url", "web", "사이트")),
         ("Tags", ("tag", "domain", "sector", "industry", "분야", "업종", "카테고리", "category", "산업", "태그")),
         ("One-liner", ("one-liner", "one liner", "한줄", "한 줄", "소개", "summary", "pitch", "슬로건", "tagline",
-                       "short description")),
+                       "short description", "한 줄 설명", "한줄 설명", "짧은 설명", "한 줄 요약", "한줄 요약")),
         ("Description", ("회사 소개", "회사소개", "기업 소개", "기업소개", "사업 소개", "사업소개", "상세 소개", "about",
-                         "overview", "description", "company description", "long description", "사업 내용", "사업내용")),
+                         "overview", "description", "company description", "long description", "사업 내용", "사업내용",
+                         "설명", "기업 설명", "회사 설명", "사업 설명", "소개글", "기업 개요", "회사 개요", "business description",
+                         "startup description", "about us", "company overview", "기업소개서")),
         ("Product", ("제품", "서비스", "product", "service", "솔루션", "solution", "아이템", "주요 제품", "서비스 소개",
                      "제품 소개", "아이템 소개", "솔루션 소개")),
         ("Revenue", ("매출", "revenue", "sales", "turnover", "매출액")),
@@ -3078,6 +3114,13 @@ _KR = re.compile(r"국문|한글|\b(kr|kor|korean)\b")
 _CONTACT_WORDS = ("mail", "메일", "phone", "전화", "연락처", "휴대", "tel", "mobile")
 
 
+def _other_field(n: str) -> bool:
+    """The header names something other than the company ('Description (EN)', '기업 설명 (영문)')."""
+    return any(norm(w) in n for f, ws in DIR_ALIASES["startup"]
+               if f not in ("Company (EN)", "Company (KR)", "CEO", "CEO (EN)") for w in ws
+               if norm(w) not in ("name", "이름") and len(norm(w)) >= 2)
+
+
 def guess_dir(header: str, kind: str, taken: set) -> str:
     """Which directory field a sheet's column is: its exact label, then English / Korean name markers, then the
     alias it ends with ('담당자 이메일' is an email, 'contact name' a contact)."""
@@ -3095,16 +3138,19 @@ def guess_dir(header: str, kind: str, taken: set) -> str:
             f = "CEO (EN)" if _EN.search(n) else "CEO"
             if f not in taken:
                 return f
-        elif _EN.search(n) and "Company (EN)" not in taken:
+        elif not _other_field(n) and _EN.search(n) and "Company (EN)" not in taken:
             return "Company (EN)"
-        elif _KR.search(n) and "Company (KR)" not in taken:
+        elif not _other_field(n) and _KR.search(n) and "Company (KR)" not in taken:
             return "Company (KR)"
     best, score = None, None
+    lang_only = kind == "startup" and _other_field(n)   # '(영문)' says which language, not which field
     for i, (f, words) in enumerate(DIR_ALIASES[kind]):
         if f in taken:
             continue
         for w in words:
             w = norm(w)
+            if lang_only and w in ("영문", "국문", "한글", "english", "korean", "영문명", "국문명", "한글명"):
+                continue
             at = n.rfind(w)
             if at >= 0:
                 # the word that ends last names the column (Korean and English put the head noun last), but a bare
@@ -3708,11 +3754,13 @@ def dir_list(kind: str, view: pd.DataFrame, where) -> str:
             "name": [r.get("Company (EN)") or r.get("Company (KR)") for r in recs],
             "kr": [r.get("Company (KR)") if r.get("Company (EN)") else "" for r in recs],
             "stage": [company.stage_label(r.get("Stage") or "", lang()) for r in recs],
-            "tags": [company.tags_of(r.get("Tags")) for r in recs]})
+            "tags": [company.tags_of(r.get("Tags")) for r in recs],
+            "about": [(r.get("One-liner") or str(r.get("Description") or "").split("\n")[0]).strip() for r in recs]})
         cfg = {"name": st.column_config.TextColumn(T("dir_add_name"), width=150),
                "kr": st.column_config.TextColumn(dir_label("Company (KR)"), width=104),
                "stage": st.column_config.TextColumn(dir_label("Stage"), width=84),
-               "tags": st.column_config.ListColumn(T("dir_tag_filter"), width=170)}
+               "tags": st.column_config.ListColumn(T("dir_tag_filter"), width=170),
+               "about": st.column_config.TextColumn(dir_label("One-liner"), width="large")}
     else:
         table = pd.DataFrame({"name": [r.get("Organisation") for r in recs], "type": [r.get("Type") for r in recs],
                               "contact": [r.get("Contact") for r in recs], "country": [r.get("Country") for r in recs]})
@@ -3781,6 +3829,38 @@ def pf_header(kind: str, rid: str, r: dict) -> None:
                       args=(kind, rid))
 
 
+PF_IN_HEADER = {"startup": {"Company (EN)", "Company (KR)", "CEO", "Founded", "Location", "Website", "Stage", "Tags",
+                            "One-liner", "Description", "Product"},
+                "partner": {"Organisation", "Type", "Country", "Contact", "Title", "Prefers"}}
+
+
+def pf_text(v) -> str:
+    return "  \n".join(md_safe(x.strip()) for x in str(v).splitlines() if x.strip())
+
+
+def pf_overview(kind: str, r: dict) -> None:
+    """Everything known about the company on one screen, read only: the story first, then every other field
+    that has a value, the team's own fields included. The other tabs are for editing."""
+    if kind == "startup":
+        for f in ("Description", "Product"):
+            if str(r.get(f) or "").strip():
+                st.markdown(f"**{dir_label(f)}**")
+                st.markdown(pf_text(r[f]))
+        if not str(r.get("Description") or "").strip():
+            st.caption(T("pf_no_desc"))
+    items = [(f, r.get(f)) for f in dir_cols(kind)
+             if f not in PF_IN_HEADER[kind] and str(r.get(f) or "").strip()]
+    if not items:
+        return
+    st.markdown(f"**{T('pf_details')}**")
+    for i in range(0, len(items), 2):
+        cols = st.columns(2)
+        for c, (f, v) in zip(cols, items[i:i + 2]):
+            with c:
+                st.caption(dir_label(f))
+                st.markdown(pf_text(v))
+
+
 def pf_history(kind: str, r: dict) -> None:
     if kind == "startup":
         hist = pf_history_of(r, fresh=True)
@@ -3823,9 +3903,13 @@ def dir_profile_panel(kind: str, rid: str, where) -> None:
         extra = [c for c in dir_cols(kind) if c not in DIR_FIELDS[kind]]
         if extra:
             groups[-1][1].extend(extra)
-        labels = [T("pf_" + g) for g, _ in groups] + [T("pf_history" if kind == "startup" else "pf_meetings")]
+        labels = [T("pf_overview")] + [T("pf_" + g) for g, _ in groups] + \
+            [T("pf_history" if kind == "startup" else "pf_meetings")]
         tabs = st.tabs(labels, key=f"pf_tab_{kind}", on_change="rerun")
-        for (g, fields), tab in zip(groups, tabs):
+        if tabs[0].open is not False:
+            with tabs[0]:
+                pf_overview(kind, r)
+        for (g, fields), tab in zip(groups, tabs[1:]):
             if tab.open is False:
                 continue
             with tab:
@@ -4093,6 +4177,7 @@ def main():
     if ss().get("_page") not in (None, here):
         page_switched()
     ss()._page = here
+    db_banner()
     nav.run()
     if ss().pop("pf_dirty", False):
         dir_autosave()
@@ -4163,9 +4248,13 @@ def backup_maker():
 
 def data_popover():
     team = bool(store())
+    down = not team and bool(_secret("database", "url"))
     if team:
         dir_pull()
-    with st.popover(T("data_btn"), icon=":material/cloud_done:" if team else ":material/save:", type="tertiary"):
+    with st.popover(T("data_btn"), icon=":material/cloud_done:" if team else ":material/cloud_off:" if down
+                    else ":material/save:", type="tertiary"):
+        if down:
+            st.error(T("db_down", e=ss().get("db_error", "")), icon=":material/cloud_off:")
         st.markdown(f"**{T('data_team' if team else 'data_local')}**")
         st.caption(T("data_team_cap" if team else "data_local_cap"))
         st.caption(T("data_counts", s=len(ss().dir_df["startup"]), p=len(ss().dir_df["partner"])))
