@@ -799,14 +799,15 @@ def directory_startups() -> list[dict]:
 def startup_rows(d: dict) -> list[dict]:
     """The program's startups with their directory details (names that left the directory are kept). A startup is
     found by its English or Korean name, so renaming one of the two keeps the link."""
-    by = {}
+    by, loose = {}, {}
     for r in directory_startups():
         for n in (r.get("Company (KR)"), r.get("Company (EN)"), API["dir_name"]("startup", r)):
             if n:
                 by[norm(n)] = r
+                loose.setdefault(company.name_key(n), r)   # 'COILS Co., Ltd' and 'COILS' are one company
     out = []
     for n in d.get("startups") or []:
-        r = by.get(norm(n), {})
+        r = by.get(norm(n)) or loose.get(company.name_key(n)) or {}
         out.append({"key": norm(n), "name": n, "kr": r.get("Company (KR)", ""), "tags": r.get("Tags", ""),
                     "ceo": r.get("CEO", ""), "web": r.get("Website", ""), "stage": r.get("Stage", ""),
                     "raised": r.get("Raised", ""), "one_liner": r.get("One-liner", ""),
@@ -1354,8 +1355,8 @@ def tab_startups(pid: str, d: dict):
     opts = names + [n for n in (d.get("startups") or []) if n not in names]
     w = ss()["pg_w"]
     if ss().pop("pg_add_all", None) == pid:
-        have = {norm(n) for n in d.get("startups") or []}
-        new = [n for n in names if norm(n) not in have]
+        have = {norm(n) for n in d.get("startups") or []} | {company.name_key(n) for n in d.get("startups") or []}
+        new = [n for n in names if norm(n) not in have and company.name_key(n) not in have]
         d["startups"] = list(d.get("startups") or []) + new
         w.epochs["startups_ms"] = w.epochs.get("startups_ms", 0) + 1   # the box starts again from the list
         ss().pg_flash = ("success", T("added_all", n=len(new)))
@@ -1364,7 +1365,8 @@ def tab_startups(pid: str, d: dict):
     drop_if_invalid(k, lambda v: all(n in opts for n in v or []))
     d["startups"] = st.multiselect(T("pick_startups"), opts, default=[n for n in d.get("startups") or [] if n in opts],
                                    key=k, help=T("pick_help"))
-    missing = [n for n in names if norm(n) not in {norm(x) for x in d["startups"]}]
+    have = {company.name_key(x) for x in d["startups"]} | {norm(x) for x in d["startups"]}
+    missing = [n for n in names if norm(n) not in have and company.name_key(n) not in have]
     if missing:
         st.button(T("add_all", n=len(missing)), key=f"pg_addall_{pid}", icon=":material/playlist_add:",
                   on_click=lambda: ss().__setitem__("pg_add_all", pid))
