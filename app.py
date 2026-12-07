@@ -50,6 +50,7 @@ _fresh(("i18n", "company", "store", "docgen", "ai", "programs"))   # dependencie
 from i18n import COL_LABELS, DIR_LABELS, LANGS, SUMMARY_KO, T, lang   # noqa: E402
 from store import Store   # noqa: E402
 import company   # noqa: E402
+import ai   # noqa: E402
 import docgen   # noqa: E402
 import programs   # noqa: E402
 from openpyxl import Workbook
@@ -3138,6 +3139,10 @@ def guess_dir(header: str, kind: str, taken: set) -> str:
     if kind == "startup" and any(w in n for w in ("one-liner", "one liner", "한 줄", "한줄")) and _KR.search(n) \
             and "One-liner (KR)" not in taken:
         return "One-liner (KR)"   # 'One-liner in Korean', '한 줄 소개 (국문)'
+    if kind == "startup" and _KR.search(n) and "Description (KR)" not in taken and \
+            any(w in n for w in ("description", "소개", "설명", "overview", "about")) and \
+            not any(w in n for w in ("한 줄", "한줄", "one-liner", "one liner")):
+        return "Description (KR)"   # '회사 소개 (국문)', 'Description (KR)'
     # A question from a form ('English comfort of the person who will pitch at CES | ...'): only words near its
     # start say what it is about, and none of them is a company name.
     q = company.clean_header(header).split()
@@ -3189,6 +3194,28 @@ def guess_name_side(field: str, values, taken: set) -> str:
     return want if want != field and other not in taken else field
 
 
+SRC_MAX = 3 * 1024 * 1024   # originals larger than this are not kept (only their rows)
+
+
+def keep_source(kind: str, f, book: dict) -> None:
+    """Keep the uploaded file as it was, so the original can be opened again (Companies, Files)."""
+    import base64
+    raw = f.getvalue()
+    limit = SRC_MAX if store() else 700 * 1024   # this browser's storage is small
+    sheets = {n: {"cols": [str(c) for c in df.columns], "rows": df.astype(str).values.tolist()[:2000]}
+              for n, df in book.items()}
+    data = {"filename": f.name, "kind": kind, "size": len(raw), "sheets": sheets,
+            "b64": base64.b64encode(raw).decode() if len(raw) <= limit else ""}
+    try:
+        programs.Docs().put("source", new_id_src(), data, 0, kind, f.name)
+    except Exception:  # noqa: BLE001  (keeping a copy never blocks the import)
+        pass
+
+
+def new_id_src() -> str:
+    return f"f{uuid.uuid4().hex[:12]}"
+
+
 def cb_dir_upload(kind: str):
     f = ss().get(f"dir_up_{kind}")
     if not f:
@@ -3198,6 +3225,7 @@ def cb_dir_upload(kind: str):
     except Exception as e:  # noqa: BLE001
         ss().flash = ("error", T("f_read_fail", f=f.name, e=e))
         return
+    keep_source(kind, f, book)
     if len(book) == 1:
         ss().pop(f"book_dir_{kind}", None)
         ss()[f"dir_paste_{kind}"] = book_text(book, list(book))
@@ -3810,7 +3838,8 @@ def pf_header(kind: str, rid: str, r: dict) -> None:
                     f"{T('pf_founded')} {r['Founded']}" if r.get("Founded") else "", r.get("Location") or ""]
             badges = ([f":blue-badge[:material/trending_up: {md_safe(stage_text(r['Stage']))}]"] if r.get("Stage") else []) \
                 + [f":gray-badge[{md_safe(t)}]" for t in company.tags_of(r.get("Tags"))[:8]]
-            line = r.get("One-liner") or ""
+            lg = ss().get("pf_lang_view") or lang()
+            line = pf_in(r, "One-liner", lg) or pf_in(r, "One-liner", "en" if lg == "ko" else "ko")
         else:
             bits = [r.get("Type") or "", r.get("Country") or "",
                     " ".join(x for x in (r.get("Contact"), r.get("Title")) if x)]
@@ -3827,8 +3856,6 @@ def pf_header(kind: str, rid: str, r: dict) -> None:
             st.markdown(" ".join(badges))
         if line:
             st.markdown(md_safe(line))
-        if kind == "startup" and lang() == "ko" and r.get("One-liner (KR)") and r.get("One-liner (KR)") != line:
-            st.caption(md_safe(r["One-liner (KR)"]))
     with top.container(horizontal=True, horizontal_alignment="right", width="content"):
         if kind == "startup":
             hist = pf_history_of(r)
@@ -3843,7 +3870,7 @@ def pf_header(kind: str, rid: str, r: dict) -> None:
 
 
 PF_IN_HEADER = {"startup": {"Company (EN)", "Company (KR)", "CEO", "Founded", "Location", "Website", "Stage", "Tags",
-                            "One-liner", "One-liner (KR)", "Description", "Product"},
+                            "One-liner", "One-liner (KR)", "Description", "Description (KR)", "Product"},
                 "partner": {"Organisation", "Type", "Country", "Contact", "Title", "Prefers"}}
 
 
@@ -3851,15 +3878,56 @@ def pf_text(v) -> str:
     return "  \n".join(md_safe(x.strip()) for x in str(v).splitlines() if x.strip())
 
 
+LANG_NAME = {"ko": "한국어", "en": "English"}
+BILINGUAL = {"One-liner": ("One-liner (KR)", "One-liner"), "Description": ("Description (KR)", "Description")}
+
+
+def pf_in(r: dict, base: str, lg: str) -> str:
+    """A text in the chosen language: Korean lives in '... (KR)', English in the plain field."""
+    ko, en = BILINGUAL[base]
+    return str(r.get(ko if lg == "ko" else en) or "").strip()
+
+
+def cb_pf_translate(kind: str, rid: str, to: str):
+    r = dir_row(kind, rid) or {}
+    src = "en" if to == "ko" else "ko"
+    try:
+        for base, (ko, en) in BILINGUAL.items():
+            text = pf_in(r, base, src)
+            if text and not pf_in(r, base, to):
+                dir_set_cell(kind, rid, ko if to == "ko" else en, ai.translate(text, to))
+        ss().pf_dirty = True
+        ss().flash = ("success", T("pf_translated"))
+    except Exception as e:  # noqa: BLE001
+        ss().flash = ("error", T("pf_translate_fail", e=e))
+
+
 def pf_overview(kind: str, r: dict) -> None:
-    """Everything known about the company on one screen, read only: the story first, then every other field
-    that has a value, the team's own fields included. The other tabs are for editing."""
+    """Everything known about the company on one screen, read only: the story first (in Korean or English),
+    then every other field that has a value, the team's own fields included. The other tabs are for editing."""
     if kind == "startup":
-        for f in ("Description", "Product"):
-            if str(r.get(f) or "").strip():
-                st.markdown(f"**{dir_label(f)}**")
-                st.markdown(pf_text(r[f]))
-        if not str(r.get("Description") or "").strip():
+        ss().setdefault("pf_lang_view", lang())
+        lg = st.segmented_control(T("pf_lang"), ["ko", "en"], key="pf_lang_view", required=True,
+                                  format_func=LANG_NAME.get, label_visibility="collapsed") or "ko"
+        other = "en" if lg == "ko" else "ko"
+        missing = False
+        for base in ("One-liner", "Description"):   # the one-liner itself is shown at the top of the profile
+            text = pf_in(r, base, lg)
+            if not text and pf_in(r, base, other):
+                missing, text = True, pf_in(r, base, other)
+            if text and base == "Description":
+                st.markdown(f"**{dir_label(base)}**")
+                st.markdown(pf_text(text))
+        if missing:
+            row = st.container(horizontal=True, vertical_alignment="center")
+            row.caption(T("pf_no_trans", l=LANG_NAME[lg]))
+            if ai.available():
+                row.button(T("pf_translate"), key=f"pf_tr_{r['_id']}_{lg}", icon=":material/translate:",
+                           type="tertiary", on_click=cb_pf_translate, args=(kind, r["_id"], lg))
+        if str(r.get("Product") or "").strip():
+            st.markdown(f"**{dir_label('Product')}**")
+            st.markdown(pf_text(r["Product"]))
+        if not pf_in(r, "Description", "ko") and not pf_in(r, "Description", "en"):
             st.caption(T("pf_no_desc"))
     items = [(f, str(r.get(f) or "").strip()) for f in dir_cols(kind)
              if f not in PF_IN_HEADER[kind] and str(r.get(f) or "").strip()]
@@ -3949,6 +4017,46 @@ def dir_profile_panel(kind: str, rid: str, where) -> None:
     ss()["pf_reg"] = reg
 
 
+def cb_src_delete(sid: str):
+    programs.Docs().archive("source", sid)
+
+
+def dir_sources(kind: str) -> None:
+    """The original files, as uploaded: who brought each in and when, a look inside, and the file itself."""
+    import base64
+    st.markdown(f"**{T('src_title')}**")
+    st.caption(T("src_cap"))
+    try:
+        docs = programs.Docs().list("source", kind, with_data=True)
+    except Exception:  # noqa: BLE001
+        docs = []
+    if not docs:
+        st.info(T("src_empty"), icon=":material/folder_open:")
+        return
+    for i, d in enumerate(docs):
+        data = d.get("data") or {}
+        sheets = data.get("sheets") or {}
+        rows = sum(len(v.get("rows") or []) for v in sheets.values())
+        when = _time.strftime("%Y-%m-%d %H:%M", _time.localtime(d.get("updated_at") or _time.time()))
+        with st.expander(f":material/description: {data.get('filename') or d.get('name')}", expanded=i == 0):
+            top = st.container(horizontal=True, vertical_alignment="center")
+            top.caption(T("src_meta", who=d.get("updated_by") or "?", when=when, n=rows))
+            if data.get("b64"):
+                top.download_button(T("src_download"), base64.b64decode(data["b64"]), data.get("filename") or "file.xlsx",
+                                    key=f"src_dl_{d['id']}", icon=":material/download:", on_click="ignore")
+            else:
+                top.caption(T("src_big", mb=round((data.get("size") or 0) / 1e6, 1)))
+            top.button(T("src_delete"), key=f"src_rm_{d['id']}", icon=":material/delete:", type="tertiary",
+                       on_click=cb_src_delete, args=(d["id"],))
+            names = list(sheets)
+            pick = names[0] if len(names) == 1 else st.segmented_control(
+                T("src_sheet"), names, key=f"src_sh_{d['id']}", default=names[0]) or names[0]
+            if pick in sheets:
+                sh = sheets[pick]
+                st.dataframe(pd.DataFrame(sh.get("rows") or [], columns=sh.get("cols") or None), hide_index=True,
+                             width="stretch", height=min(420, 38 + 35 * len(sh.get("rows") or [])))
+
+
 def dir_table(kind: str, base: pd.DataFrame, view: pd.DataFrame, filtered: bool) -> None:
     """Every field of every company in one sheet, for bulk edits."""
     s = ss()
@@ -4016,7 +4124,7 @@ def companies_page():
         dir_autosave()
         return
 
-    f1, f2, f3 = st.columns([3, 2, 1.4], vertical_alignment="center")
+    f1, f2, f3 = st.columns([2.6, 1.7, 2.3], vertical_alignment="center")
     q = f1.text_input(T("dir_search"), key=f"dir_q_{kind}", on_change=dir_commit, placeholder=T("dir_search_ph"),
                       label_visibility="collapsed", icon=":material/search:", live="300ms", persist_state="session")
     tag_col = "Tags" if kind == "startup" else "Prefers"
@@ -4027,7 +4135,7 @@ def companies_page():
         s[tk] = [t for t in (s[tk] or []) if t in tag_opts]
     tags = f2.multiselect(T("dir_tag_filter"), tag_opts, key=tk, on_change=dir_commit, placeholder=T("dir_tag_ph"),
                           label_visibility="collapsed", format_func=lambda t: f"{t} ({tag_count[t]})")
-    mode = f3.segmented_control("view", ["list", "table"], key="dir_view", on_change=dir_commit, required=True,
+    mode = f3.segmented_control("view", ["list", "table", "files"], key="dir_view", on_change=dir_commit, required=True,
                                 format_func=lambda o: T("dir_view_" + o), label_visibility="collapsed",
                                 width="stretch") or "list"
     pcol = "Stage" if kind == "startup" else "Type"
@@ -4073,7 +4181,9 @@ def companies_page():
                                icon=":material/description:", on_click="ignore", key="dir_bk_dl",
                                disabled=view.empty)
 
-    if mode == "table":
+    if mode == "files":
+        dir_sources(kind)
+    elif mode == "table":
         dir_table(kind, base, view, filtered)
         if filtered:
             st.caption(T("dir_filtered", n=len(view), t=len(base)))

@@ -137,3 +137,15 @@ def summarize_intake(startup: str, profile: dict, qa: list[tuple[str, str, str]]
             fields = {}
         out = out[:m.start()] + out[m.end():]
     return _clean(out), fields
+
+
+def translate(text: str, to: str) -> str:
+    """One company's text in the other language ('ko' or 'en'): faithful, natural, no additions."""
+    if os.environ.get("BIZMATCH_FAKE_AI") == "1":
+        return ("[번역] " if to == "ko" else "[EN] ") + text
+    target = "Korean (natural business Korean, 해요체 is not needed, use plain written style)" if to == "ko" \
+        else "English (natural business English)"
+    system = ("You translate startup company descriptions for an accelerator's company profiles. Translate into "
+              f"{target}. Keep company and product names, numbers and units as written. Do not add, drop or "
+              "embellish anything. Return only the translation.")
+    return _call(system, text, max_tokens=1500).strip()

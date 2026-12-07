@@ -397,9 +397,19 @@ def co_text(r: dict, lg: str, fields: list[str]) -> str:
     return "\n".join(out)
 
 
+def in_lang(r: dict, lg: str) -> dict:
+    """The one-liner and description in the document's language when there is a version in it."""
+    out = dict(r)
+    for base in ("One-liner", "Description"):
+        ko, en = str(r.get(f"{base} (KR)") or "").strip(), str(r.get(base) or "").strip()
+        out[base] = (ko or en) if lg == "ko" else (en or ko)
+        out[f"{base} (KR)"] = ""
+    return out
+
+
 def company_booklet(rows: list[dict], lg: str, title: str = "", asof=None, contacts: bool = False) -> str:
     """All companies in one document: a summary table, then one block per company."""
-    rows = [r for r in rows if co_name(r) != "?"]
+    rows = [in_lang(r, lg) for r in rows if co_name(r) != "?"]
     out = [f"# {esc(title or tr('booklet', lg))}", "", f"## {tr('co_status', lg)}", "",
            f"- {tr('co_total', lg, n=len(rows), a=kdate(asof or date.today()))}"]
     dist = stage_line([r.get("Stage") for r in rows], lg)
@@ -425,6 +435,7 @@ def company_booklet(rows: list[dict], lg: str, title: str = "", asof=None, conta
 
 def company_onepager(r: dict, lg: str, history: list[dict] | None = None, contacts: bool = True) -> str:
     """One company: overview table, business, funding, contact and the programs it took part in."""
+    r = in_lang(r, lg)
     out = [f"# {esc(co_name(r))}", ""]
     facts = co_facts(r, lg, contacts=False, invest=False)
     out += [f"## {tr('co_overview', lg)}", "", fact_table(facts, lg) if facts else "-", ""]

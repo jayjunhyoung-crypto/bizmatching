@@ -62,7 +62,7 @@ def stage_counts(values) -> list[tuple[str, int]]:
 # Column order (tables, Excel, saved rows): the fields you scan first come first.
 ORDER = {
     "startup": ["Company (EN)", "Company (KR)", "Stage", "Tags", "One-liner", "One-liner (KR)", "CEO", "CEO (EN)", "Founded", "Employees",
-                "Location", "Website", "Biz No.", "Description", "Product", "Revenue", "Raised", "Last round", "Investors",
+                "Location", "Website", "Biz No.", "Description", "Description (KR)", "Product", "Revenue", "Raised", "Last round", "Investors",
                 "Raising", "Global", "IP", "Contact", "Email", "Phone", "Presenter", "Booth", "Deck", "Notes"],
     "partner": ["Organisation", "Type", "Contact", "Title", "Email", "Phone", "Country", "Prefers", "Only meets",
                 "Excludes", "Website", "Notes"],
@@ -73,7 +73,8 @@ GROUPS = {
     "startup": [
         ("basic", ["Company (EN)", "Company (KR)", "CEO", "CEO (EN)", "Founded", "Employees", "Location", "Biz No.",
                    "Website"]),
-        ("business", ["One-liner", "One-liner (KR)", "Tags", "Description", "Product", "Global", "IP"]),
+        ("business", ["One-liner", "One-liner (KR)", "Tags", "Description", "Description (KR)", "Product", "Global",
+                      "IP"]),
         ("invest", ["Stage", "Raised", "Last round", "Revenue", "Investors", "Raising"]),
         ("contact", ["Contact", "Email", "Phone", "Presenter", "Booth", "Deck"]),
         ("notes", ["Notes"]),
@@ -85,7 +86,7 @@ GROUPS = {
         ("notes", ["Notes"]),
     ],
 }
-LONG = {"Description", "Product", "Global", "IP", "Investors", "Raising", "Notes"}   # several lines
+LONG = {"Description", "Description (KR)", "Product", "Global", "IP", "Investors", "Raising", "Notes"}   # several lines
 WIDE = {"One-liner", "One-liner (KR)", "Tags", "Prefers", "Only meets", "Excludes"}                     # one line, full width
 
 
