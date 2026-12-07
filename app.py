@@ -75,6 +75,13 @@ STATUSES = ["Scheduled", "Ongoing", "Done", "No-Show"]
 STATUS_CHOICES = ["Auto"] + STATUSES
 LOCK_STATUSES = {"Ongoing", "Done", "No-Show"}
 HOST_TYPES = ["Investor", "Corporate", "Agency", "Mentor", "Other"]
+OUTREACH = ["", "Contacted", "Replied", "Meeting set", "On hold"]
+OUTREACH_KO = {"": "미연락", "Contacted": "연락함", "Replied": "회신 받음", "Meeting set": "미팅 확정", "On hold": "보류"}
+OUTREACH_EN = {"": "Not contacted"}
+
+
+def outreach_label(v: str) -> str:
+    return (OUTREACH_KO if lang() == "ko" else OUTREACH_EN).get(v or "", v)
 PACKING = {
     "front": "Front-packed: start at their availability, no gaps",
     "block": "Contiguous block: no gaps, may start later",
@@ -2221,18 +2228,19 @@ def cb_edit_lock():
 
 
 # Callbacks that only change what is shown, so they stay clickable for viewers.
-VIEW_SAFE = {"cb_dir_pick", "cb_pf_more", "cb_dir_clear", "cb_lang", "cb_open", "cb_close", "cb_pick",
+VIEW_SAFE = {"cb_dir_pick", "cb_pf_more", "cb_or_more", "cb_dir_clear", "cb_lang", "cb_open", "cb_close", "cb_pick",
              "cb_edit_unlock", "cb_edit_lock", "dir_commit", "page_switched"}
-VIEW_SAFE_KEYS = ("dir_q_", "dir_bk_", "edit_pass", "pf_lang_view", "dir_tag_", "dir_stage_")
+VIEW_SAFE_KEYS = ("dir_q_", "dir_bk_", "edit_pass", "pf_lang_view", "dir_tag_", "dir_stage_", "or_sender", "or_booths")
 RO_INPUTS = ("text_input", "text_area", "number_input", "date_input", "time_input", "data_editor",
              "file_uploader", "checkbox", "toggle", "color_picker", "slider", "select_slider")
-RO_REV = 1
+RO_REV = 2
 
 
 def install_view_only() -> None:
     """Grey out, for viewers, every input in the app and every button whose callback changes data, in one
     place, so no page has to remember to. Installed once per process; a newer RO_REV replaces an older one."""
     from streamlit.delta_generator import DeltaGenerator as DG
+    DG._cohort_safe = (frozenset(VIEW_SAFE), tuple(VIEW_SAFE_KEYS))   # read on every call, so edits here apply at once
     if getattr(DG, "_cohort_ro", None) == RO_REV:
         return
     for name in RO_INPUTS + ("button",):        # take back an older version first
@@ -2250,12 +2258,13 @@ def install_view_only() -> None:
     def make(name: str, orig):
         def wrapped(self, *a, **k):
             if ro_now():
+                safe, safe_keys = getattr(DG, "_cohort_safe", (frozenset(), ()))
                 key = str(k.get("key") or "")
                 if name == "button":
                     cb = k.get("on_click")
-                    if callable(cb) and getattr(cb, "__name__", "") not in VIEW_SAFE:
+                    if callable(cb) and getattr(cb, "__name__", "") not in safe:
                         k["disabled"] = True
-                elif not key.startswith(VIEW_SAFE_KEYS):
+                elif not key.startswith(safe_keys):
                     k["disabled"] = True
             return orig(self, *a, **k)
         wrapped.__wrapped__ = orig
@@ -3805,6 +3814,10 @@ def pf_box(where, kind: str, rid: str, field: str, cur: str, reg: dict) -> None:
         opts = [""] + list(HOST_TYPES) + ([cur] if cur and cur not in HOST_TYPES else [])
         v = where.selectbox(lab, opts, index=opts.index(cur) if cur in opts else 0, key=key, help=hp,
                             format_func=lambda o: o or T("pf_type_none"))
+    elif kind == "partner" and field == "Outreach":
+        opts = OUTREACH + ([cur] if cur and cur not in OUTREACH else [])
+        v = where.selectbox(lab, opts, index=opts.index(cur) if cur in opts else 0, key=key, help=hp,
+                            format_func=outreach_label, disabled=viewer())
     elif field in company.LONG:
         v = where.text_area(lab, value=cur, key=key, help=hp, height=140 if field in ("Description", "Notes") else 96)
     else:
@@ -4008,7 +4021,7 @@ def dir_list(kind: str, view: pd.DataFrame, where) -> str:
                 want = str(r.get("요청 스타트업") or "").strip()   # filled for CES exhibitors our startups asked for
                 sub = (T("pt_wanted_by", n=want) if want else
                        " · ".join(x for x in (r.get("Contact"), r.get("Country")) if x))
-                side = ""
+                side = outreach_label(r.get("Outreach") or "") if r.get("Outreach") else ""
             html = (f'<div class="dl-row{" sel" if rid == cur else ""}">'
                     f'{dl_avatar(name, thumbs.get(rid, ""), logos.get(str(r.get("Logo") or "").strip(), ""))}'
                     f'<div class="dl-main"><div class="dl-top"><span class="dl-name">{esc(name)}</span>'
@@ -4481,6 +4494,178 @@ def dir_sources(kind: str) -> None:
                              width="stretch", height=min(420, 38 + 35 * len(sh.get("rows") or [])))
 
 
+# ---------------------------------------------------------------- outreach to partners
+NUM_WORDS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"]
+_ORG_TAIL = re.compile(r",?\s+(?:Inc\.?|LLC|Ltd\.?|Co\.?,?\s*Ltd\.?|Corporation|Corp\.?|GmbH|Limited|B\.?V\.?|LP|LLP)$", re.I)
+
+
+def org_short(name: str) -> str:
+    n = str(name or "").strip()
+    for _ in range(2):
+        n = _ORG_TAIL.sub("", n).strip()
+    return n
+
+
+def en_part(v) -> str:
+    """'PoC or pilot / PoC·파일럿, Investment / 투자 유치' -> 'PoC or pilot, Investment'."""
+    out = []
+    for piece in re.split(r"[,\n]", str(v or "")):
+        p = piece.split(" / ")[0].strip()
+        if p and not company._hangul(p) and p not in out:
+            out.append(p)
+    return ", ".join(out)
+
+
+def asking_startups(r: dict) -> list[dict]:
+    """The startups that named this partner, in the order they were listed."""
+    want = str(r.get("요청 스타트업") or "")
+    if not want:
+        return []
+    hits = []
+    for s_ in ss().dir_df["startup"].to_dict("records"):
+        n = str(s_.get("Company (EN)") or "").strip()
+        if n and n in want:
+            hits.append((want.index(n), s_))
+    return [s_ for _, s_ in sorted(hits, key=lambda x: x[0])]
+
+
+def outreach_texts(r: dict, sender: str, title: str, booths: str) -> tuple[str, str, str]:
+    """(subject, email body, LinkedIn note) for one partner."""
+    org = org_short(r.get("Organisation"))
+    first = str(r.get("Contact") or "").strip().split()
+    hi = f"Hi {first[0]}," if first and not company._hangul(first[0]) else "Hi there,"
+    sts = asking_startups(r)
+    names = [org_short(x.get("Company (EN)")) for x in sts]
+    n = len(sts)
+    who = f"{sender}, {title}" if title else sender
+    if n == 1:
+        subject = f"CES 2027: {names[0]} would like to meet {org}"
+        lead = f"one of them, {names[0]}, asked to meet {org} specifically"
+    else:
+        subject = f"CES 2027: {n} Korean startups would like to meet {org}"
+        lead = f"{NUM_WORDS[n] if n < len(NUM_WORDS) else n} of them asked to meet {org} specifically"
+    lines = []
+    for x in sts:
+        nm = org_short(x.get("Company (EN)"))
+        booth = re.search(r"\d{5}", str(x.get("Booth") or ""))
+        about = str(x.get("One-liner") or "").strip().rstrip(".")
+        deals = en_part(x.get("Top deal types you want at CES"))
+        line = f"- {nm}" + (f" (booth {booth.group(0)})" if booth else "") + (f": {about}." if about else ".")
+        if deals:
+            line += f" Looking for: {deals}."
+        lines.append(line)
+    loc = str(r.get("CES 위치") or "").strip()
+    body = "\n".join([
+        hi, "",
+        f"I'm {who}. We're bringing 33 startups from Daejeon, Korea to CES 2027 (Las Vegas, January 6-9), and {lead}:",
+        "", *lines, "",
+        "Would you, or the right person on your team, have 20 minutes during the show? "
+        + (f"We're happy to come to you at {loc}" if loc else "We're happy to come to you")
+        + (f", or you're welcome at our booths in {booths}." if booths else "."),
+        "", "I can send short decks ahead of time.", "", "Best regards,", sender] + ([title] if title else []))
+    short = ", ".join(names[:3]) + (f" and {n - 3} more" if n > 3 else "")
+    note = (f"{hi} I'm {sender} at Plug and Play. {short} from our Korean startup delegation would like to meet "
+            f"{org} at CES 2027 (Jan 6-9). Could we set up 20 minutes at the show?")
+    if len(note) > 300:
+        note = (f"{hi} I'm {sender} at Plug and Play. {n} startups from our Korean delegation would like to meet "
+                f"{org} at CES 2027 (Jan 6-9). Could we set up 20 minutes at the show?")
+    return subject, body, note
+
+
+def cb_or_status(rid: str, value: str):
+    if dir_set_cell("partner", rid, "Outreach", value):
+        ss().pf_dirty = True
+
+
+def cb_or_more():
+    ss().or_shown = ss().get("or_shown", 15) + 15
+
+
+def cb_or_status_box(rid: str, key: str):
+    cb_or_status(rid, ss().get(key) or "")
+
+
+def dir_outreach(view: pd.DataFrame) -> None:
+    """Every partner with its message ready to copy, a way to send it, and where it stands."""
+    import csv
+    from urllib.parse import quote
+    s = ss()
+    st.html(DL_CSS)
+    recs = view.to_dict("records")
+    st.markdown(f"**{T('or_title', n=len(recs))}**")
+    st.caption(T("or_cap"))
+    s.setdefault("or_sender", me() if me() != "someone" else "")
+    s.setdefault("or_sender_title", "Plug and Play")
+    s.setdefault("or_booths", "Eureka Park (Venetian Expo Hall G 62833) and the Korea Pavilion (Venetian Expo Halls A-D 50423)")
+    with st.expander(T("or_settings"), icon=":material/tune:"):
+        c1, c2 = st.columns(2)
+        c1.text_input(T("or_sender"), key="or_sender")
+        c2.text_input(T("or_sender_title"), key="or_sender_title")
+        st.text_input(T("or_booths"), key="or_booths")
+    sender, title, booths = s.or_sender.strip() or "Jay", s.or_sender_title.strip(), s.or_booths.strip()
+    counts = Counter(r.get("Outreach") or "" for r in recs)
+    bar = st.container(horizontal=True, vertical_alignment="center")
+    flt = bar.segmented_control("or_status", ["*"] + OUTREACH, key="or_filter", default="*",
+                                format_func=lambda o: f"{T('or_all')} {len(recs)}" if o == "*" else
+                                f"{outreach_label(o)} {counts.get(o, 0)}", label_visibility="collapsed") or "*"
+    kind_ = bar.segmented_control(T("or_kind"), ["email", "linkedin"], key="or_kind", default="email",
+                                  format_func=lambda o: T("or_" + o), label_visibility="collapsed") or "email"
+    rows = [r for r in recs if flt == "*" or (r.get("Outreach") or "") == flt]
+    out = io.StringIO()
+    w = csv.writer(out)
+    w.writerow(["Organisation", "Status", "CES location", "Contact", "Email", "LinkedIn", "Subject", "Email body",
+                "LinkedIn note"])
+    for r in rows:
+        sub, body, note = outreach_texts(r, sender, title, booths)
+        w.writerow([r.get("Organisation"), outreach_label(r.get("Outreach") or ""), r.get("CES 위치"), r.get("Contact"),
+                    r.get("Email"), r.get("LinkedIn"), sub, body, note])
+    bar.download_button(T("or_csv"), out.getvalue().encode("utf-8-sig"), "outreach.csv", mime="text/csv",
+                        icon=":material/download:", on_click="ignore", key="or_csv")
+    if not rows:
+        st.caption(T("or_none"))
+        return
+    shown = s.setdefault("or_shown", 15)
+    logos = logos_for([str(r.get("Logo") or "").strip() for r in rows[:shown]])
+    for r in rows[:shown]:
+        rid = r["_id"]
+        sub, body, note = outreach_texts(r, sender, title, booths)
+        with st.container(border=True):
+            head = st.container(horizontal=True, vertical_alignment="center", gap="medium")
+            with head.container(width="content"):
+                st.markdown(dl_avatar(r.get("Organisation"), "", logos.get(str(r.get("Logo") or "").strip(), "")),
+                            unsafe_allow_html=True)
+            with head.container(gap=None):
+                st.markdown(f"**{md_safe(r.get('Organisation'))}**")
+                bits = [b for b in (r.get("CES 위치"), r.get("Contact")) if b]
+                if bits:
+                    st.caption(" · ".join(md_safe(b) for b in bits))
+            key = f"or_st_{rid}_{r.get('Outreach') or ''}"
+            head.selectbox(dir_label("Outreach"), OUTREACH, index=OUTREACH.index(r.get("Outreach") or "")
+                           if (r.get("Outreach") or "") in OUTREACH else 0, key=key, format_func=outreach_label,
+                           label_visibility="collapsed", width=150, on_change=cb_or_status_box, args=(rid, key),
+                           disabled=viewer())
+            if not asking_startups(r):
+                st.caption(T("or_no_ask"))
+            if kind_ == "email":
+                st.code(f"Subject: {sub}\n\n{body}", language=None, wrap_lines=True)
+            else:
+                st.code(note, language=None, wrap_lines=True)
+            acts = st.container(horizontal=True, gap="small")
+            li = str(r.get("LinkedIn") or "").strip()
+            if li:
+                acts.link_button(T("or_open_li"), li, icon=":material/open_in_new:")
+            mail = re.search(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", str(r.get("Email") or ""))
+            if mail and kind_ == "email":
+                acts.link_button(T("or_open_mail"), f"mailto:{mail.group(0)}?subject={quote(sub)}&body={quote(body)}",
+                                 icon=":material/mail:")
+            if not r.get("Outreach"):
+                acts.button(T("or_mark"), key=f"or_mark_{rid}", icon=":material/check:", type="tertiary",
+                            on_click=cb_or_status, args=(rid, "Contacted"))
+    if len(rows) > shown:
+        st.button(T("or_more", n=min(15, len(rows) - shown)), key="or_more", icon=":material/expand_more:",
+                  on_click=cb_or_more, width="stretch")
+
+
 def dir_table(kind: str, base: pd.DataFrame, view: pd.DataFrame, filtered: bool) -> None:
     """Every field of every company in one sheet, for bulk edits."""
     s = ss()
@@ -4489,6 +4674,8 @@ def dir_table(kind: str, base: pd.DataFrame, view: pd.DataFrame, filtered: bool)
         name_col = c == DIR_NAME[kind]
         if kind == "partner" and c == "Type":
             cfg[c] = st.column_config.SelectboxColumn(dir_label(c), options=[""] + list(HOST_TYPES))
+        elif kind == "partner" and c == "Outreach":
+            cfg[c] = st.column_config.SelectboxColumn(dir_label(c), options=OUTREACH, format_func=outreach_label)
         elif kind == "startup" and c == "Stage":
             opts = company.STAGES + sorted({v for v in base["Stage"] if v and v not in company.STAGES})
             cfg[c] = st.column_config.SelectboxColumn(dir_label(c), options=opts, format_func=stage_text,
@@ -4561,7 +4748,10 @@ def companies_page():
         s[tk] = [t for t in (s[tk] or []) if t in tag_opts]
     tags = f2.multiselect(T("dir_tag_filter"), tag_opts, key=tk, on_change=dir_commit, placeholder=T("dir_tag_ph"),
                           label_visibility="collapsed", format_func=lambda t: f"{t} ({tag_count[t]})")
-    mode = f3.segmented_control("view", ["list", "table", "files"], key="dir_view", on_change=dir_commit, required=True,
+    views = ["list", "table", "outreach", "files"] if kind == "partner" else ["list", "table", "files"]
+    if s.get("dir_view") not in views:
+        s.dir_view = "list"
+    mode = f3.segmented_control("view", views, key="dir_view", on_change=dir_commit, required=True,
                                 format_func=lambda o: T("dir_view_" + o), label_visibility="collapsed",
                                 width="stretch") or "list"
     pcol = "Stage" if kind == "startup" else "Type"
@@ -4609,6 +4799,8 @@ def companies_page():
 
     if mode == "files":
         dir_sources(kind)
+    elif mode == "outreach":
+        dir_outreach(view)
     elif mode == "table":
         dir_table(kind, base, view, filtered)
         if filtered:

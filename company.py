@@ -64,7 +64,7 @@ ORDER = {
     "startup": ["Company (EN)", "Company (KR)", "Stage", "Tags", "One-liner", "One-liner (KR)", "CEO", "CEO (EN)", "Founded", "Employees",
                 "Location", "Website", "Biz No.", "Description", "Description (KR)", "Product", "Revenue", "Raised", "Last round", "Investors",
                 "Raising", "Global", "IP", "Contact", "Email", "Phone", "Presenter", "Booth", "Deck", "Logo", "Notes"],
-    "partner": ["Organisation", "Type", "Contact", "Title", "Email", "Phone", "Country", "Prefers", "Only meets",
+    "partner": ["Organisation", "Type", "Outreach", "Contact", "Title", "Email", "Phone", "Country", "Prefers", "Only meets",
                 "Excludes", "Website", "Logo", "Notes"],
 }
 
@@ -81,7 +81,7 @@ GROUPS = {
     ],
     "partner": [
         ("basic", ["Organisation", "Type", "Country", "Website", "Logo"]),
-        ("people", ["Contact", "Title", "Email", "Phone"]),
+        ("people", ["Outreach", "Contact", "Title", "Email", "Phone"]),
         ("match", ["Prefers", "Only meets", "Excludes"]),
         ("notes", ["Notes"]),
     ],
