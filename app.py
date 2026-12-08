@@ -2303,8 +2303,8 @@ def top_bar(ready: bool) -> None:
                     st.button(T("edit_go"), key="edit_go", type="primary", on_click=cb_edit_unlock, width="stretch")
                     if ss().pop("edit_wrong", False):
                         st.error(T("pass_wrong"))
-        st.segmented_control(T("language"), list(LANGS), format_func=LANGS.get, key="lang", on_change=cb_lang,
-                             required=True, label_visibility="collapsed")
+        st.menu_button("Language", list(LANGS), key="lang_menu", on_click=cb_lang, icon=":material/language:",
+                       format_func=lambda k: f"{LANGS[k]}  ✓" if k == lang() else LANGS[k])
 
 
 def auth_on() -> bool:
@@ -2715,7 +2715,11 @@ def ko_headers(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def cb_lang():
-    st.query_params["lang"] = ss().lang
+    """The Language menu: always labelled in English, so anyone can find it."""
+    pick = ss().get("lang_menu")
+    if pick in LANGS:
+        ss().lang = pick
+        st.query_params["lang"] = pick
 
 
 def setup_tab():
@@ -4904,11 +4908,9 @@ def main():
     pf_capture()           # the same for company profiles
     st.set_page_config(page_title=APP_TITLE, page_icon=str(BRAND / "mark.png"), layout="wide")
     keep_widget_state()
-    if "lang" not in ss():   # the link's ?lang=, else the browser's language
+    if "lang" not in ss():   # English, unless the link says ?lang=ko
         q = st.query_params.get("lang")
-        if q not in LANGS:
-            q = "ko" if str(getattr(st.context, "locale", "") or "").lower().startswith("ko") else "en"
-        ss().lang = q
+        ss().lang = q if q in LANGS else "en"
     init_state()
     if ss().get("_pf_lang_for") != lang():   # descriptions follow the app's language; the profile switch is for a quick look
         ss()["_pf_lang_for"] = ss()["pf_lang_view"] = lang()
