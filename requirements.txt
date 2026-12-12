@@ -9,3 +9,4 @@ Authlib>=1.3.2
 python-hwpx==7.0.2
 python-hwpx-automation==8.0.1
 anthropic>=0.75
+pypdf>=4.0

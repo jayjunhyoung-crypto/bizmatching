@@ -5138,7 +5138,7 @@ def footer():
         data_popover()
 
 
-DOC_KINDS = ("program", "intake", "report")
+DOC_KINDS = ("program", "intake", "report", "settings")
 
 
 def backup_maker():

@@ -134,18 +134,78 @@ STR = {
     "o_type": ("Type", "유형"), "o_amount": ("Amount", "금액"), "o_note": ("Notes", "메모"),
     "m_title": ("Business matching", "비즈매칭"), "m_total": ("Meetings", "전체 미팅"), "m_done": ("Done", "완료"),
     "m_noshow": ("No-shows", "노쇼"), "m_up": ("Upcoming", "예정"), "m_partners": ("Partners", "파트너"),
-    "rp_kind": ("Document", "문서"), "rp_proposal": ("Proposal and quote", "제안서·견적"),
-    "rp_interim": ("Interim report", "중간 보고서"), "rp_final": ("Final report", "최종 보고서"),
+    "rp_kind": ("Document", "문서"), "rp_proposal": ("Proposal", "제안서"), "rp_quote": ("Quote", "견적서"),
+    "rp_interim": ("Interim report", "중간 보고서"), "rp_final": ("Final report", "결과보고서"),
     "rp_doc_proposal": ("Proposal", "사업 제안서"), "rp_doc_interim": ("Interim report", "중간 보고서"),
-    "rp_doc_final": ("Final report", "최종 보고서"),
+    "rp_doc_final": ("Final report", "결과보고서"),
+    "rp_quote_hint": ("The budget section uses the items in Quote.", "예산 섹션은 견적서의 항목으로 채워져요."),
+    "gv_front": ("Cover and letter of submission", "표지·제출문"),
+    "gv_front_cap": ("The cover, the letter (제출문) and a table of contents go before the report, as government "
+                     "offices ask. 한글 fills the contents' page numbers when the file opens.",
+                     "정부 제출 양식대로 보고서 앞에 표지, 제출문, 목차가 들어가요. 목차 쪽 번호는 한글에서 열 때 채워져요."),
+    "gv_title": ("Program name on the cover", "표지 사업명"), "gv_to": ("Submitted to", "제출처 (귀하)"),
+    "gv_to_ph": ("e.g. 대전정보문화산업진흥원장", "예: 대전정보문화산업진흥원장"),
+    "gv_org": ("Organisation", "수행기관"), "gv_ceo": ("Representative", "대표자"), "gv_date": ("Date", "제출일"),
+    "gv_spend": ("Spent per item", "항목별 집행액"),
+    "gv_spend_cap": ("Type what was spent on each quote item; the table, balance and rate follow.",
+                     "견적 항목마다 쓴 금액을 넣으면 표와 잔액, 집행률이 따라 바뀌어요."),
+    "gv_budget": ("Budget", "예산"), "gv_spent": ("Spent", "집행액"),
+    "org_btn": ("Our company", "우리 회사 정보"),
+    "org_cap": ("Used on every quote (supplier) and letter of submission. Saved for the whole team.",
+                "견적서의 공급자 칸과 제출문에 들어가요. 팀 전체가 같이 써요."),
+    "org_name": ("Company name", "상호(법인명)"), "org_ceo": ("Representative", "대표자"),
+    "org_biz_no": ("Business registration no.", "사업자등록번호"), "org_address": ("Address", "사업장 주소"),
+    "org_biz_type": ("Business type", "업태"), "org_biz_item": ("Line of business", "종목"),
+    "org_tel": ("Phone", "전화"), "org_email": ("Email", "이메일"), "org_contact": ("Contact person", "담당자"),
+    "org_save": ("Save", "저장"), "org_saved": ("Company details saved.", "회사 정보를 저장했어요."),
+    "org_missing": ("Fill in Our company once and every quote carries it.", "우리 회사 정보를 한 번 넣어두면 견적서마다 들어가요."),
+    "gm_title": ("Start from the official letter (공문)", "공문으로 시작하기"),
+    "gm_cap": ("Drop the 공문 (PDF, 한글, Word). The recipient, project, period, budget and tasks are read from it.",
+               "공문 파일(PDF, 한글, 워드)을 올리면 수신처, 사업명, 기간, 예산, 과업을 읽어서 채워요."),
+    "gm_upload": ("공문 file", "공문 파일"), "gm_paste": ("No file? Paste the text", "파일이 없으면 내용 붙여넣기"),
+    "gm_paste_ph": ("Paste the letter's text here", "공문 내용을 여기에 붙여넣어 주세요"),
+    "gm_read": ("Read", "읽기"), "gm_found": ("Found in {f}", "{f}에서 찾은 내용"),
+    "gm_none": ("Nothing usable was found. Check the file, or paste the text.", "쓸 만한 내용을 못 찾았어요. 파일을 확인하거나 내용을 붙여넣어 주세요."),
+    "gm_scanned": ("This PDF is a picture of the letter, so there is no text to read. Paste the text instead.",
+                   "이 PDF는 공문을 사진처럼 찍은 파일이라 글자를 읽을 수 없어요. 내용을 복사해서 붙여넣어 주세요."),
+    "gm_type": ("This file type cannot be read. Use PDF, 한글 (.hwp, .hwpx), Word (.docx) or text.",
+                "이 형식은 읽을 수 없어요. PDF, 한글(.hwp, .hwpx), 워드(.docx), 텍스트 파일을 올려 주세요."),
+    "gm_fail": ("Could not read the file: {e}", "파일을 읽지 못했어요: {e}"),
+    "gm_apply": ("Fill the quote", "견적서에 채우기"), "gm_apply_prog": ("Also fill the program details", "프로그램 정보에도 넣기"),
+    "gm_applied": ("Filled from the 공문. Check the amounts before sending.", "공문 내용으로 채웠어요. 보내기 전에 금액을 꼭 확인해 주세요."),
+    "gm_prog_applied": ("Program details filled from the 공문.", "공문 내용으로 프로그램 정보를 채웠어요."),
+    "gm_f_from": ("From", "발신"), "gm_f_head": ("Signed by", "발신명의"), "gm_f_subject": ("Subject", "제목"),
+    "gm_f_project": ("Project", "사업명"), "gm_f_period": ("Period", "기간"), "gm_f_budget": ("Budget", "예산"),
+    "gm_f_due": ("Reply by", "제출기한"), "gm_f_tasks": ("Tasks", "과업"), "gm_f_startups": ("Companies", "참가기업"),
+    "gm_f_contact": ("Their contact", "담당자"), "gm_vat_in": ("VAT incl.", "부가세 포함"), "gm_vat_out": ("VAT excl.", "부가세 별도"),
+    "gm_due_note": ("Reply by {d}", "제출기한 : {d}"),
+    "np_from_gm": ("Fill from a 공문", "공문으로 채우기"),
+    "np_gm_cap": ("Drop the official letter and the name, client and dates fill in.", "공문을 올리면 이름, 발주처, 기간이 채워져요."),
+    "np_gm_ok": ("Read the 공문: {n} details filled in.", "공문에서 {n}가지를 채웠어요."),
+    "qt_doc": ("Quote details", "견적 정보"), "qt_to": ("To (귀하)", "수신 (귀하)"),
+    "qt_to_ph": ("e.g. 대전정보문화산업진흥원장", "예: 대전정보문화산업진흥원장"),
+    "qt_no": ("Quote no.", "견적번호"), "qt_date": ("Date", "견적일자"), "qt_valid": ("Valid (days)", "유효기간 (일)"),
+    "qt_titlef": ("Project", "사업명 (건명)"), "qt_period": ("Period", "사업기간"), "qt_terms": ("Payment terms", "결제조건"),
+    "qt_terms_ph": ("e.g. as in the contract", "예: 계약 조건에 따름"), "qt_notes": ("Other conditions", "특기사항"),
+    "qt_notes_ph": ("One per line", "한 줄에 하나씩"), "qt_items": ("Items", "견적 항목"),
+    "qt_spec": ("Spec", "규격"), "qt_budget_ref": ("Budget in the 공문", "공문 예산"),
+    "qt_left": ("Left in the budget", "예산 대비 남은 금액"), "qt_over": ("Over the budget", "예산 초과"),
+    "qt_dl": ("Download the quote (한글)", "견적서 받기 (한글)"),
+    "qt_words": ("In words", "한글 금액"),
+    "qt_split": ("Spread the rest of the budget over empty prices", "남은 예산을 빈 단가에 나눠 넣기"),
+    "qt_split_help": ("A starting point: the budget left after the priced items, shared evenly (VAT taken out when it "
+                      "is included), rounded to 10,000. Adjust after.", "단가를 넣은 항목을 빼고 남은 예산을 빈 항목에 똑같이 "
+                      "나눠요 (부가세 포함 예산이면 부가세를 빼고, 만 원 단위로). 시작점이니 나중에 고치면 돼요."),
+    "qt_split_done": ("Prices filled from the budget. Check each one.", "예산에 맞춰 단가를 채웠어요. 하나씩 확인해 주세요."),
+
     "rp_ai_wait": ("Writing drafts… this can take a minute.", "초안 쓰는 중이에요. 1분 정도 걸릴 수 있어요."),
     "rp_preview_btn": ("Preview pages", "쪽 미리보기"),
     "rp_pv_old": ("The text changed after this preview. Click Preview pages again to update it.",
                   "미리보기 뒤에 내용이 바뀌었어요. 쪽 미리보기를 다시 누르면 새로 그려요."),
-    "qt_title": ("Quote", "견적"), "qt_help": ("Line items for the proposal. Amount = unit price × quantity.",
-                                              "제안서에 들어갈 견적 항목이에요. 금액은 단가 × 수량으로 계산돼요."),
+    "qt_title": ("Quote", "견적"), "qt_help": ("Amount = unit price × quantity. The proposal's budget uses these too.",
+                                              "금액은 단가 × 수량으로 계산돼요. 제안서 예산에도 같은 항목이 들어가요."),
     "qt_currency": ("Currency", "통화"), "qt_vat": ("Add VAT (10%)", "부가세 10% 포함"),
-    "qt_cat": ("Category", "구분"), "qt_item": ("Item", "내역"), "qt_price": ("Unit price", "단가"),
+    "qt_cat": ("Category", "구분"), "qt_item": ("Item", "품명"), "qt_price": ("Unit price", "단가"),
     "qt_qty": ("Qty", "수량"), "qt_unit": ("Unit", "단위"), "qt_note": ("Notes", "비고"),
     "qt_sub": ("Subtotal", "소계"), "qt_vatv": ("VAT", "부가세"), "qt_total": ("Total", "합계"),
     "rp_title": ("Title", "제목"), "rp_asof": ("As of", "기준일"), "rp_byline": ("Byline (under the title)", "제목 아래 줄"),
@@ -156,8 +216,8 @@ STR = {
                 "('- ' bullets, two spaces for sub bullets, | tables |).", "섹션마다 프로그램 데이터로 먼저 채워져요. "
                 "왼쪽에서 고치면 오른쪽에 어떻게 보이는지 바로 나와요 ('- ' 글머리표, 두 칸 들여쓰면 하위 항목, | 표 |)."),
     "rp_download": ("한글 file (.hwpx)", "한글 파일 받기"),
-    "rp_hwp_note": ("Opens in 한글 2014 or later. If the client needs .hwp, open it in 한글 and Save As HWP.",
-                    "한글 2014 이상에서 열려요. 발주처가 .hwp를 원하면 한글에서 열고 '다른 이름으로 저장'에서 HWP를 고르면 돼요."),
+    "rp_hwp_note": ("Opens in 한글 2014 or later. HWPX is now the standard for Korean public offices, so it can be "
+                    "submitted as it is.", "한글 2014 이상에서 열려요. 공공기관은 이제 HWPX가 표준 형식이라 그대로 제출하면 돼요."),
     "rp_preview": ("Page preview (approximate: 한글 draws the □ and - bullets, this preview does not)",
                    "쪽 미리보기 (대략적인 모습이에요. □, - 글머리표는 한글에서 열면 보여요)"),
     "rp_issues": ("The file check found problems: {e}", "파일 점검에서 문제가 나왔어요: {e}"),
@@ -1041,8 +1101,8 @@ def quote_to_doc(g: int):
     def conv(data: dict, recs: list[dict]) -> None:
         q = data.setdefault("quote", {"currency": "KRW", "vat": True, "items": []})
         q["items"] = [{"id": _rid(r, "i", g, i), "cat": txt(r.get("cat")), "item": txt(r.get("item")),
-                       "price": num(r.get("price")), "qty": num(r.get("qty")), "unit": txt(r.get("unit")),
-                       "note": txt(r.get("note"))}
+                       "spec": txt(r.get("spec")), "price": num(r.get("price")), "qty": num(r.get("qty")),
+                       "unit": txt(r.get("unit")), "note": txt(r.get("note"))}
                       for i, r in enumerate(recs) if txt(r.get("item")) or txt(r.get("cat"))]
     return conv
 
@@ -1105,20 +1165,70 @@ def cb_create(example: bool = False):
         names = [API["dir_name"]("startup", r) for r in directory_startups()] if s.get("np_all") else []
         d = make_program(name, s.get("np_tpl", "accel"), s.get("np_start"), s.get("np_end"), s.get("np_client", ""),
                          names)
+        facts = s.pop("np_gm", None)
+        if facts:   # what the 공문 said: budget, tasks, and a quote ready to fill in
+            gm_program_fill(d, {**facts, "sender": "", "start": None, "end": None})
+            gm_quote_fill(d.setdefault("quote", {"currency": "KRW", "vat": True, "items": []}), facts)
     pid = new_id("p")
     Docs().put("program", pid, d, 0, "", d["name"])
     for k in ("np_name", "np_client"):
         s[k] = ""
+    for k in ("np_gm_up", "np_start", "np_end"):
+        try:
+            s.pop(k, None)
+        except Exception:  # noqa: BLE001
+            pass
     cb_open(pid)
 
 
+def cb_np_gongmun():
+    """New program from a 공문: the name, client and dates fill in; the budget, tasks and quote come along."""
+    import gongmun
+    f_ = ss().get("np_gm_up")
+    if not f_:
+        ss().pop("np_gm", None)
+        return
+    try:
+        facts = gongmun.parse(gongmun.read_text(f_.name, f_.getvalue()))
+    except ValueError as e:
+        ss().pg_flash = ("warning", {"scanned": T("gm_scanned"), "type": T("gm_type")}.get(str(e), T("gm_fail", e=e)))
+        return
+    except Exception as e:  # noqa: BLE001
+        ss().pg_flash = ("warning", T("gm_fail", e=e))
+        return
+    n = 0
+    if facts.get("project"):
+        ss()["np_name"] = facts["project"]
+        n += 1
+    if facts.get("sender"):
+        ss()["np_client"] = facts["sender"]
+        n += 1
+    if facts.get("start"):
+        ss()["np_start"] = facts["start"]
+        n += 1
+    if facts.get("end"):
+        ss()["np_end"] = facts["end"]
+        n += 1
+    ss()["np_gm"] = facts
+    n += sum(1 for k_ in ("budget", "tasks", "due") if facts.get(k_))
+    ss().pg_flash = ("success", T("np_gm_ok", n=n)) if n else ("warning", T("gm_none"))
+
+
 def new_program_form():
+    import gongmun
+    st.caption(f":material/description: **{T('np_from_gm')}** · {T('np_gm_cap')}")
+    st.file_uploader(T("np_from_gm"), type=list(gongmun.SUFFIXES), key="np_gm_up", on_change=cb_np_gongmun,
+                     label_visibility="collapsed")
     st.text_input(T("p_name"), key="np_name", placeholder="CES 2027 Korea Startup Delegation")
     st.text_input(T("p_client"), key="np_client", placeholder="창업진흥원")
     st.selectbox(T("p_template"), list(TEMPLATES), key="np_tpl", format_func=lambda k: L2(TEMPLATES[k][0]))
     a, b = st.columns(2)
-    a.date_input(T("p_start"), value=date.today(), key="np_start")
-    b.date_input(T("p_end"), value=date.today() + timedelta(days=90), key="np_end")
+    if "np_start" not in ss():   # defaults set here, so a 공문 can fill them without a clash
+        ss()["np_start"] = date.today()
+    if "np_end" not in ss():
+        ss()["np_end"] = date.today() + timedelta(days=90)
+    a.date_input(T("p_start"), key="np_start")
+    b.date_input(T("p_end"), key="np_end")
     n = len(directory_startups())
     if n:
         st.checkbox(T("np_all", n=n), value=True, key="np_all")
@@ -1213,13 +1323,13 @@ def program_view(pid: str):
                                       T("n_startups", n=len(d.get('startups') or [])),
                                       T("progress", d=sm["done"], n=sm["n"]) if sm["n"] else "") if x))
     # The open tab survives reruns (it is tracked by key) and coming back from another page (remembered here).
+    # It is remembered by position, so switching the language keeps the same tab open.
     labels = [T(k) for k in TAB_KEYS]
-    tkey, mem, first = f"pg_tab_{pid}", ss().setdefault("pg_tab_mem", {}), ss().setdefault("pg_tab_first", {})
-    if tkey not in ss() or first.get(pid) not in labels:
-        first[pid] = mem.get(pid) if mem.get(pid) in labels else labels[0]
-    tabs = st.tabs(labels, key=tkey, on_change="rerun", default=first[pid])
+    tkey, mem = f"pg_tab_{pid}_{lang()}", ss().setdefault("pg_tab_mem", {})
+    at = mem.get(pid) if isinstance(mem.get(pid), int) and 0 <= mem.get(pid) < len(labels) else 0
+    tabs = st.tabs(labels, key=tkey, on_change="rerun", default=labels[at])
     if ss().get(tkey) in labels:
-        mem[pid] = ss()[tkey]
+        mem[pid] = labels.index(ss()[tkey])
     parts = (lambda: tab_overview(pid, d), lambda: tab_stages(d, g), lambda: tab_startups(pid, d),
              lambda: tab_intake(pid, d, g), lambda: tab_kpi(pid, d, g), lambda: tab_report(pid, d, g))
     for tab, draw in zip(tabs, parts):
@@ -1572,8 +1682,20 @@ def report_context(pid: str, d: dict, kind: str, asof: date) -> dict:
             "intake": intakes}
 
 
+GOV_AI = {"g_overview": "overview", "g_progress": "plan", "g_results": "lessons", "g_startups": "startups",
+          "g_budget": "budget", "g_issues": "lessons", "g_next": "next", "g_annex": "startups"}
+
+
 def ai_data(key: str, c: dict) -> dict:
     """Only what one section needs goes to the AI."""
+    if key in GOV_AI:
+        base = ai_data(GOV_AI[key], c)
+        if key == "g_budget":
+            base["spent"] = c.get("spend") or {}
+        if key == "g_results":
+            base["matching"] = {k_: (sorted(v) if isinstance(v, set) else v) for k_, v in c["matching"].items()
+                                if k_ != "startups"}
+        return base
     p = c["program"]
     base = {"program": {k: p.get(k) for k in ("name", "client", "start", "end", "pm", "team", "summary")},
             "as_of": c["asof"]}
@@ -1632,33 +1754,304 @@ def default_kind(d: dict) -> str:
     return "interim"
 
 
-def quote_editor(d: dict, g: int):
-    q = d.setdefault("quote", {"currency": "KRW", "vat": True, "items": []})
+# ---------------------------------------------------------------- our company (supplier on quotes, letters)
+ORG_FIELDS = ("name", "ceo", "biz_no", "address", "biz_type", "biz_item", "tel", "email", "contact")
+
+
+def org_info() -> dict:
+    """Our company's details, saved once for the whole team (kept for the run)."""
+    cache = ss().setdefault("_pg_cache", {})
+    if "org" not in cache:
+        try:
+            d, v, _ = Docs().get("settings", "org")
+        except Exception:  # noqa: BLE001
+            d, v = None, 0
+        cache["org"] = (d or {}, v)
+    return dict(cache["org"][0])
+
+
+def cb_org_save():
+    data = {f: str(ss().get(f"org_{f}") or "").strip() for f in ORG_FIELDS}
+    docs = Docs()
+    for _ in range(3):
+        if docs.put("settings", "org", data, docs.version("settings", "org")) is not None:
+            ss().pg_flash = ("success", T("org_saved"))
+            break
+        if docs.S:
+            docs.S.forget()
+    ss().get("_pg_cache", {}).pop("org", None)
+
+
+def org_popover(where) -> None:
+    o = org_info()
+    with where.popover(T("org_btn"), icon=":material/domain:"):
+        st.caption(T("org_cap"))
+        for a, b in (("name", "ceo"), ("biz_no", "tel"), ("biz_type", "biz_item"), ("email", "contact")):
+            c1, c2 = st.columns(2)
+            for col, f in ((c1, a), (c2, b)):
+                k = f"org_{f}"
+                if k not in ss():
+                    ss()[k] = o.get(f, "")
+                col.text_input(T(k), key=k)
+        if "org_address" not in ss():
+            ss()["org_address"] = o.get("address", "")
+        st.text_input(T("org_address"), key="org_address")
+        st.button(T("org_save"), key="org_save_btn", type="primary", on_click=cb_org_save, width="stretch")
+
+
+# ---------------------------------------------------------------- 공문: read the official letter
+def cb_gm_read(pid: str, source: str):
+    """A 공문 came in (a file, or pasted text): its text and the facts found in it, kept for this program."""
+    import gongmun
+    key = f"gm_up_{pid}" if source == "file" else f"gm_txt_{pid}"
+    v = ss().get(key)
+    if not v:
+        return
+    try:
+        if source == "file":
+            name, text = v.name, gongmun.read_text(v.name, v.getvalue())
+        else:
+            name, text = T("gm_paste"), str(v)
+    except ValueError as e:
+        msg = {"scanned": T("gm_scanned"), "type": T("gm_type")}.get(str(e), T("gm_fail", e=e))
+        ss().pg_flash = ("warning", msg)
+        return
+    except Exception as e:  # noqa: BLE001
+        ss().pg_flash = ("warning", T("gm_fail", e=e))
+        return
+    facts = gongmun.parse(text)
+    if not gongmun.found_count(facts):
+        ss().pg_flash = ("warning", T("gm_none"))
+    ss()[f"gm_res_{pid}"] = {"name": name, "facts": facts}
+
+
+def gm_quote_fill(q: dict, f: dict) -> None:
+    """The quote takes what the letter says: whom it is for, the project and period, the reply date, the budget
+    (to compare against) and its tasks as items (added; items already there stay)."""
+    import gongmun
+    if gongmun.recipient(f):
+        q["to"] = gongmun.recipient(f)
+    if f.get("project"):
+        q["title"] = f"「{f['project']}」" if lang() == "ko" else f["project"]
+    if f.get("period"):
+        q["period"] = f["period"]
+    if f.get("budget"):
+        q["budget_ref"] = f["budget"]
+        if f.get("vat") is not None:
+            q["vat"] = True   # a budget is a total the client will pay: the quote shows VAT
+    if f.get("due"):
+        line = T("gm_due_note", d=docgen.kdate(f["due"]))
+        notes = [x for x in str(q.get("notes") or "").splitlines() if x.strip() and not x.startswith(line.split(":")[0])]
+        q["notes"] = "\n".join(notes + [line])
+    have = {norm(it.get("item")) for it in q.get("items") or []}
+    for t_ in f.get("tasks") or []:
+        if norm(t_) not in have:
+            q.setdefault("items", []).append({"id": new_id("i"), "cat": "", "item": t_, "spec": "", "price": 0, "qty": 1,
+                                              "unit": "식" if lang() == "ko" else "lot", "note": ""})
+
+
+def gm_program_fill(d: dict, f: dict) -> None:
+    if f.get("sender"):
+        d["client"] = f["sender"]
+    if f.get("start"):
+        d["start"] = f["start"].isoformat()
+    if f.get("end"):
+        d["end"] = f["end"].isoformat()
+    if f.get("budget_text"):
+        d["budget"] = f["budget_text"]
+    if f.get("tasks") and not str(d.get("summary") or "").strip():
+        d["summary"] = "\n".join(f["tasks"])
+
+
+def cb_gm_apply(pid: str, what: str):
+    w = ss().get("pg_w")
+    res = ss().get(f"gm_res_{pid}")
+    if not w or not res or w.data is None:
+        return
+    d, f = w.data, res["facts"]
+    if what == "quote":
+        gm_quote_fill(d.setdefault("quote", {"currency": "KRW", "vat": True, "items": []}), f)
+        res["applied"] = True
+        ss().pg_flash = ("success", T("gm_applied"))
+    else:
+        gm_program_fill(d, f)
+        ss().pg_flash = ("success", T("gm_prog_applied"))
+    w.rebase()
+
+
+GM_CSS = """<style>
+.gm-kv{display:grid;grid-template-columns:max-content 1fr;gap:6px 18px;margin:4px 0 10px 0;font-size:.92rem}
+.gm-kv .k{color:#8B95A1;white-space:nowrap}.gm-kv .v{color:#191F28;word-break:keep-all}
+.gm-tasks{margin:0 0 6px 0;padding-left:1.1rem;font-size:.92rem;color:#333D4B}.gm-tasks li{margin:2px 0}
+</style>"""
+
+
+def gm_facts_view(f: dict) -> None:
+    """What the letter says, as one compact list of labels and values."""
+    import html as _h
+    rows = []
+
+    def add(k, v):
+        if v not in (None, "", []):
+            rows.append(f'<div class="k">{T("gm_f_" + k)}</div><div class="v">{_h.escape(str(v))}</div>')
+    add("from", f.get("sender"))
+    add("head", f.get("head") if f.get("head") != f.get("sender") else "")
+    add("subject", f.get("subject"))
+    add("project", f.get("project"))
+    add("period", f.get("period"))
+    if f.get("budget"):
+        vat = {True: T("gm_vat_in"), False: T("gm_vat_out")}.get(f.get("vat"), "")
+        add("budget", f"{docgen.money(f['budget'])}원" + (f" ({vat})" if vat else ""))
+    add("due", docgen.kdate(f.get("due")) if f.get("due") else "")
+    add("startups", f"{f['startups']}" if f.get("startups") else "")
+    add("contact", " · ".join(x for x in (f.get("contact"), f.get("phone"), f.get("email")) if x))
+    tasks = "".join(f"<li>{_h.escape(t_)}</li>" for t_ in f.get("tasks") or [])
+    st.html(GM_CSS)
+    st.markdown(f'<div class="gm-kv">{"".join(rows)}'
+                + (f'<div class="k">{T("gm_f_tasks")}</div><div class="v"><ul class="gm-tasks">{tasks}</ul></div>'
+                   if tasks else "") + "</div>", unsafe_allow_html=True)
+
+
+def gm_box(pid: str) -> None:
+    import gongmun
     with st.container(border=True):
-        st.markdown(f"**{T('qt_title')}**")
-        st.caption(T("qt_help"))
-        c1, c2, _ = st.columns([1, 1.2, 3], vertical_alignment="bottom")
-        curs = list(docgen.CURRENCY)
-        k = wkey("pg_w", "qcur")
-        drop_if_invalid(k, lambda v: v in curs)
-        q["currency"] = c1.selectbox(T("qt_currency"), curs, index=curs.index(q.get("currency")) if q.get("currency") in curs else 0,
-                                     key=k)
-        q["vat"] = c2.toggle(T("qt_vat"), value=bool(q.get("vat", True)), key=wkey("pg_w", "qvat"))
-        table_box("pg_w", st, "quote", lambda data: (data.get("quote") or {}).get("items") or [],
-                  ["id", "cat", "item", "price", "qty", "unit", "note"], quote_to_doc(g),
-                  num_rows="dynamic", hide_index=True, width="stretch",
-                  column_config={"id": None, "cat": st.column_config.TextColumn(T("qt_cat"), width="small"),
-                                 "item": st.column_config.TextColumn(T("qt_item"), width="medium"),
-                                 "price": st.column_config.NumberColumn(T("qt_price"), format="localized"),
-                                 "qty": st.column_config.NumberColumn(T("qt_qty")),
-                                 "unit": st.column_config.TextColumn(T("qt_unit"), width="small"),
-                                 "note": st.column_config.TextColumn(T("qt_note"), width="medium")})
-        sub, vat, tot = docgen.quote_totals(q)
-        unit = docgen.CURRENCY.get(q["currency"], ("", ""))[0 if lang() == "ko" else 1]
-        m1, m2, m3 = st.columns(3)
-        m1.metric(T("qt_sub"), f"{docgen.money(sub, q['currency'])} {unit}")
-        m2.metric(T("qt_vatv"), f"{docgen.money(vat, q['currency'])} {unit}")
-        m3.metric(T("qt_total"), f"{docgen.money(tot, q['currency'])} {unit}")
+        st.markdown(f"**{T('gm_title')}**")
+        st.caption(T("gm_cap"))
+        st.file_uploader(T("gm_upload"), type=list(gongmun.SUFFIXES), key=f"gm_up_{pid}", on_change=cb_gm_read,
+                         args=(pid, "file"), label_visibility="collapsed")
+        with st.expander(T("gm_paste"), icon=":material/content_paste:"):
+            st.text_area(T("gm_paste"), key=f"gm_txt_{pid}", height=160, placeholder=T("gm_paste_ph"),
+                         label_visibility="collapsed")
+            st.button(T("gm_read"), key=f"gm_read_{pid}", on_click=cb_gm_read, args=(pid, "text"))
+        res = ss().get(f"gm_res_{pid}")
+        if res and gongmun.found_count(res["facts"]):
+            if res.get("applied"):   # done: the details fold away, one line says where they came from
+                with st.expander(T("gm_found", f=res["name"]), icon=":material/task_alt:"):
+                    gm_facts_view(res["facts"])
+                    st.button(T("gm_apply_prog"), key=f"gm_applyp_{pid}", icon=":material/view_timeline:",
+                              on_click=cb_gm_apply, args=(pid, "program"))
+                return
+            st.caption(T("gm_found", f=res["name"]))
+            gm_facts_view(res["facts"])
+            bar = st.container(horizontal=True)
+            bar.button(T("gm_apply"), key=f"gm_apply_{pid}", type="primary", icon=":material/edit_document:",
+                       on_click=cb_gm_apply, args=(pid, "quote"))
+            bar.button(T("gm_apply_prog"), key=f"gm_applyp_{pid}", icon=":material/view_timeline:",
+                       on_click=cb_gm_apply, args=(pid, "program"))
+
+
+# ---------------------------------------------------------------- 견적서 (quote)
+def quote_fields(q: dict) -> None:
+    """The quote's own details: whom it is for, its number and date, the project, period and conditions."""
+    def box(where, label, f, **kw):
+        k = wkey("pg_w", "q_" + f)
+        q[f] = where.text_input(label, value=str(q.get(f) or ""), key=k, **kw)
+    c1, c2, c3, c4 = st.columns([3, 1.4, 1.4, 1])
+    box(c1, T("qt_to"), "to", placeholder=T("qt_to_ph"))
+    if not q.get("no"):
+        q["no"] = f"PNP-{date.today():%Y%m%d}-01"
+    box(c2, T("qt_no"), "no")
+    v = c3.date_input(T("qt_date"), value=pdate(q.get("date")) or date.today(), key=wkey("pg_w", "q_date"))
+    q["date"] = v.isoformat() if isinstance(v, date) else date.today().isoformat()
+    q["valid_days"] = int(c4.number_input(T("qt_valid"), min_value=1, max_value=365, step=1,
+                                          value=int(q.get("valid_days") or 30), key=wkey("pg_w", "q_valid")))
+    c1, c2, c3 = st.columns([3, 2, 2])
+    box(c1, T("qt_titlef"), "title")
+    box(c2, T("qt_period"), "period")
+    box(c3, T("qt_terms"), "terms", placeholder=T("qt_terms_ph"))
+    q["notes"] = st.text_area(T("qt_notes"), value=str(q.get("notes") or ""), key=wkey("pg_w", "q_notes"), height=80,
+                              placeholder=T("qt_notes_ph"))
+
+
+def quote_items(d: dict, g: int) -> None:
+    q = d.setdefault("quote", {"currency": "KRW", "vat": True, "items": []})
+    c1, c2, _ = st.columns([1, 1.2, 3], vertical_alignment="bottom")
+    curs = list(docgen.CURRENCY)
+    k = wkey("pg_w", "qcur")
+    drop_if_invalid(k, lambda v: v in curs)
+    q["currency"] = c1.selectbox(T("qt_currency"), curs, index=curs.index(q.get("currency")) if q.get("currency") in curs else 0,
+                                 key=k)
+    q["vat"] = c2.toggle(T("qt_vat"), value=bool(q.get("vat", True)), key=wkey("pg_w", "qvat"))
+    table_box("pg_w", st, "quote", lambda data: (data.get("quote") or {}).get("items") or [],
+              ["id", "cat", "item", "spec", "qty", "unit", "price", "note"], quote_to_doc(g),
+              num_rows="dynamic", hide_index=True, width="stretch",
+              column_config={"id": None, "cat": st.column_config.TextColumn(T("qt_cat"), width="small"),
+                             "item": st.column_config.TextColumn(T("qt_item"), width="large"),
+                             "spec": st.column_config.TextColumn(T("qt_spec"), width="small"),
+                             "qty": st.column_config.NumberColumn(T("qt_qty"), width="small"),
+                             "unit": st.column_config.TextColumn(T("qt_unit"), width="small"),
+                             "price": st.column_config.NumberColumn(T("qt_price"), format="localized"),
+                             "note": st.column_config.TextColumn(T("qt_note"), width="medium")})
+    sub, vat, tot = docgen.quote_totals(q)
+    cur = q["currency"]
+    unit = docgen.CURRENCY.get(cur, ("", ""))[0 if lang() == "ko" else 1]
+    with st.container(horizontal=True):
+        st.metric(T("qt_sub"), f"{docgen.money(sub, cur)} {unit}", border=True)
+        st.metric(T("qt_vatv"), f"{docgen.money(vat, cur)} {unit}", border=True)
+        st.metric(T("qt_total"), f"{docgen.money(tot, cur)} {unit}", border=True)
+        ref = q.get("budget_ref")
+        if ref and cur == "KRW":
+            left = float(ref) - tot
+            st.metric(T("qt_left") if left >= 0 else T("qt_over"), f"{docgen.money(abs(left))} {unit}", border=True,
+                      help=f"{T('qt_budget_ref')} {docgen.money(ref)} {unit}")
+    row = st.container(horizontal=True, vertical_alignment="center")
+    if cur == "KRW" and tot:
+        row.caption(f"{T('qt_words')} · 일금 {docgen.kor_amount(tot)}원정 (₩{docgen.money(tot)})")
+    if q.get("budget_ref") and cur == "KRW" and any(not num(it.get("price")) for it in q.get("items") or []):
+        row.button(T("qt_split"), key=f"qt_split_{g}", type="tertiary", icon=":material/call_split:",
+                   on_click=cb_q_split, help=T("qt_split_help"))
+
+
+def cb_q_split():
+    """Empty unit prices take an even share of what the 공문's budget leaves (a first draft to adjust)."""
+    w = ss().get("pg_w")
+    if not w or w.data is None:
+        return
+    q = w.data.get("quote") or {}
+    ref = float(q.get("budget_ref") or 0)
+    supply = float(round(ref / 1.1)) if q.get("vat", True) else ref
+    items = q.get("items") or []
+    empty = [it for it in items if not num(it.get("price"))]
+    if not empty or supply <= 0:
+        return
+    used = sum(float(num(it.get("price")) or 0) * float(num(it.get("qty")) or 0) for it in items if num(it.get("price")))
+    left = max(0.0, supply - used)
+    share = left / len(empty)
+    for i, it in enumerate(empty):
+        qty = float(num(it.get("qty")) or 1) or 1
+        if not num(it.get("qty")):
+            it["qty"] = 1
+        if i < len(empty) - 1:
+            it["price"] = int(share / qty // 10000 * 10000)
+        else:   # the last one takes what is left, to the 10 won
+            rest = left - sum(float(x["price"]) * float(num(x.get("qty")) or 1) for x in empty[:-1])
+            it["price"] = int(max(0.0, rest) / qty // 10 * 10)
+    ss().pg_flash = ("success", T("qt_split_done"))
+    w.rebase()
+
+
+def quote_view(pid: str, d: dict, g: int) -> None:
+    gm_box(pid)
+    q = d.setdefault("quote", {"currency": "KRW", "vat": True, "items": []})
+    st.markdown(f"**{T('qt_doc')}**")
+    quote_fields(q)
+    st.markdown(f"**{T('qt_items')}**")
+    st.caption(T("qt_help"))
+    quote_items(d, g)
+    org = org_info()
+    foot = st.container(horizontal=True, vertical_alignment="center")
+    q_now = copy.deepcopy(q)
+    lg = lang()
+
+    def make() -> bytes:
+        return docgen.quote_hwpx(q_now, org, lg)[0]
+    name = str(q.get("title") or d.get("name") or "").strip("「」 ")
+    foot.download_button(T("qt_dl"), make, fname(f"견적서_{name}" if lg == "ko" else f"Quote_{name}"),
+                         mime=HWPX_MIME, key=f"qt_dl_{pid}_{g}", type="primary", icon=":material/download:",
+                         on_click="ignore")
+    org_popover(foot)
+    if not org.get("name"):
+        foot.caption(T("org_missing"))
 
 
 def refresh_auto(r: dict, titles: list, c: dict) -> bool:
@@ -1673,34 +2066,108 @@ def refresh_auto(r: dict, titles: list, c: dict) -> bool:
     return changed
 
 
+def gov_front_defaults(d: dict) -> dict:
+    """The cover and letter, first filled from the program, the quote and our company's details."""
+    o = org_info()
+    q = d.get("quote") or {}
+    ko = lang() == "ko"
+    to = q.get("to") or (f"{d['client']}장" if ko and d.get("client") and str(d["client"]).endswith("원") else d.get("client") or "")
+    return {"title": f"「{d.get('name') or ''}」" if ko else str(d.get("name") or ""), "project": d.get("name") or "",
+            "to": to, "org": o.get("name") or "", "ceo": o.get("ceo") or "",
+            "date": d.get("end") or date.today().isoformat()}
+
+
+def gov_front_box(r: dict, d: dict) -> dict:
+    """Cover and letter of submission (결과보고서 only): their few boxes, kept with the report."""
+    fr = r.setdefault("front", {})
+    base = gov_front_defaults(d)
+    for k_, v in base.items():
+        if not str(fr.get(k_) or "").strip():
+            fr[k_] = v
+    g = ss()["rp_w"].gen
+    with st.expander(T("gv_front"), icon=":material/description:"):
+        st.caption(T("gv_front_cap"))
+        c1, c2 = st.columns([3, 2])
+        fr["title"] = c1.text_input(T("gv_title"), value=fr.get("title", ""), key=f"gv_{g}_title")
+        fr["to"] = c2.text_input(T("gv_to"), value=fr.get("to", ""), key=f"gv_{g}_to", placeholder=T("gv_to_ph"))
+        c1, c2, c3 = st.columns([2, 2, 1.3])
+        fr["org"] = c1.text_input(T("gv_org"), value=fr.get("org", ""), key=f"gv_{g}_org")
+        fr["ceo"] = c2.text_input(T("gv_ceo"), value=fr.get("ceo", ""), key=f"gv_{g}_ceo")
+        v = c3.date_input(T("gv_date"), value=pdate(fr.get("date")) or date.today(), key=f"gv_{g}_date")
+        fr["date"] = v.isoformat() if isinstance(v, date) else fr.get("date")
+    return {**fr, "doc_name": T("rp_doc_final"), "toc": True, "letter": True}
+
+
+def spend_rows(d: dict):
+    def rows_of(data: dict) -> list[dict]:
+        spend = data.get("spend") or {}
+        return [{"id": it.get("id"), "item": it.get("item") or it.get("cat") or "", "budget": it["amount"],
+                 "spent": spend.get(it.get("id"))} for it in docgen.quote_lines(d.get("quote") or {})]
+    return rows_of
+
+
+def spend_to_doc(data: dict, recs: list[dict]) -> None:
+    data["spend"] = {r_["id"]: num(r_.get("spent")) for r_ in recs if r_.get("id") and num(r_.get("spent")) is not None}
+
+
+def spend_box(d: dict) -> None:
+    if not docgen.quote_lines(d.get("quote") or {}):
+        return
+    st.markdown(f"**{T('gv_spend')}**")
+    st.caption(T("gv_spend_cap"))
+    table_box("rp_w", st, "spend", spend_rows(d), ["id", "item", "budget", "spent"], spend_to_doc,
+              num_rows="fixed", hide_index=True, width="stretch",
+              column_config={"id": None, "item": st.column_config.TextColumn(T("qt_item"), disabled=True, width="large"),
+                             "budget": st.column_config.NumberColumn(T("gv_budget"), disabled=True, format="localized"),
+                             "spent": st.column_config.NumberColumn(T("gv_spent"), format="localized", min_value=0)})
+
+
 def tab_report(pid: str, d: dict, g: int):
-    kinds = {"proposal": T("rp_proposal"), "interim": T("rp_interim"), "final": T("rp_final")}
+    kinds = {"proposal": T("rp_proposal"), "quote": T("rp_quote"), "interim": T("rp_interim"), "final": T("rp_final")}
     kk, mem = f"rp_kind_{pid}", ss().setdefault("rp_kind_mem", {})
     drop_if_invalid(kk, lambda v: v in kinds)
     kind = st.segmented_control(T("rp_kind"), list(kinds), format_func=kinds.get, key=kk, required=True,
                                 default=mem[pid] if mem.get(pid) in kinds else default_kind(d),
                                 label_visibility="collapsed") or "interim"
     mem[pid] = kind
+    if kind == "quote":
+        quote_view(pid, d, g)
+        return
+    gov = kind == "final"
     titles = docgen.section_titles(kind, lang())
     default = {"kind": kind, "title": f"{d.get('name')} {T('rp_doc_' + kind)}", "asof": date.today().isoformat(),
                "byline": f"{docgen.kdate(date.today())}  {d.get('pm') or 'Plug and Play'}", "sections": {}, "auto": {}}
     w = wc("rp_w", "report", f"{pid}:{kind}", pid, default)
     r = w.data
     if kind == "proposal":
-        quote_editor(d, g)
+        st.caption(T("rp_quote_hint"))
+
+    def context(asof_: date) -> dict:
+        c_ = report_context(pid, d, kind, asof_)
+        if gov:
+            c_["front"] = {**gov_front_defaults(d), **{k_: v for k_, v in (r.get("front") or {}).items() if v}}
+            c_["spend"] = r.get("spend") or {}
+        return c_
     # Sections nobody has edited follow the program data. That is not a change worth saving: anyone who opens
     # the report gets them rebuilt the same way, so the document is only written once someone edits it.
     in_sync = h(r) == w.saved
-    if refresh_auto(r, titles, report_context(pid, d, kind, pdate(r.get("asof")) or date.today())):
+    if refresh_auto(r, titles, context(pdate(r.get("asof")) or date.today())):
         w.rebase()
         if in_sync:
             w.saved = h(r)
     rg = w.gen
-    a1, a2, a3 = st.columns([3, 1, 2])
-    text_box("rp_w", a1, T("rp_title"), "title")
-    asof = pdate(date_box("rp_w", a2, T("rp_asof"), "asof", r)) or date.today()
-    text_box("rp_w", a3, T("rp_byline"), "byline")
-    c = report_context(pid, d, kind, asof)
+    if gov:
+        front = gov_front_box(r, d)
+        a1, a2 = st.columns([4, 1])
+        text_box("rp_w", a1, T("rp_title"), "title")
+        asof = pdate(date_box("rp_w", a2, T("rp_asof"), "asof", r)) or date.today()
+    else:
+        front = None
+        a1, a2, a3 = st.columns([3, 1, 2])
+        text_box("rp_w", a1, T("rp_title"), "title")
+        asof = pdate(date_box("rp_w", a2, T("rp_asof"), "asof", r)) or date.today()
+        text_box("rp_w", a3, T("rp_byline"), "byline")
+    c = context(asof)
 
     def draft(k: str, name: str) -> str:
         return ai.draft_section(kinds[kind], name, docgen.AI_HINTS[k][0 if lang() == "ko" else 1], ai_data(k, c),
@@ -1727,6 +2194,8 @@ def tab_report(pid: str, d: dict, g: int):
     st.caption(T("rp_help"))
     for k, name in titles:
         with st.expander(name, expanded=False):
+            if k == "g_budget":
+                spend_box(d)
             row = st.container(horizontal=True)
             if row.button(T("rp_fill"), key=f"rp_{rg}_fill_{k}", type="tertiary", icon=":material/refresh:"):
                 r["sections"][k] = docgen.build_section(k, c)
@@ -1747,16 +2216,33 @@ def tab_report(pid: str, d: dict, g: int):
             text_box("rp_w", e1, name, k, area=True, height=340, label_visibility="collapsed")
             with e2.container(border=True, height=340):   # how it reads, next to the text being edited
                 st.markdown(r["sections"].get(k) or "")
-    md = docgen.report_markdown(r.get("title") or "", kind, r["sections"], lang())
+    if gov:
+        md = docgen.gov_markdown(kind, r["sections"], lang())
+        fr_now, lg = dict(front), lang()
+
+        def build() -> tuple[bytes, list[str]]:
+            return docgen.gov_hwpx(md, fr_now, lg)
+
+        def make() -> bytes:
+            return build()[0]
+    else:
+        md = docgen.report_markdown(r.get("title") or "", kind, r["sections"], lang())
+        byline = r.get("byline")
+
+        def build() -> tuple[bytes, list[str]]:
+            return docgen.to_hwpx(md, byline)
+        make = deferred_hwpx(md, byline)
     foot = st.container(horizontal=True, vertical_alignment="center")
-    foot.download_button(T("rp_download"), deferred_hwpx(md, r.get("byline")), fname(r.get("title") or kinds[kind]),
+    foot.download_button(T("rp_download"), make, fname(r.get("title") or kinds[kind]),
                          mime=HWPX_MIME, key=f"rp_{rg}_dl", type="primary", icon=":material/download:", on_click="ignore")
     if foot.button(T("rp_preview_btn"), key=f"rp_{rg}_pv", icon=":material/visibility:"):
         try:
-            data, issues = docgen.to_hwpx(md, r.get("byline"))
+            data, issues = build()
             ss()["rp_pv"] = (w.id, h(r), docgen.preview_html(data), issues)
         except Exception as e:  # noqa: BLE001
             st.error(T("rp_issues", e=e))
+    if gov:
+        org_popover(foot)
     foot.caption(T("rp_hwp_note"))
     pv = ss().get("rp_pv")
     if pv and pv[0] == w.id:

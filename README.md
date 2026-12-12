@@ -45,12 +45,25 @@ template and everything in it can be changed.
   * **Results & KPIs**: meetings from the linked events (done, no-shows, upcoming, partners), indicators with
     target and actual (counted automatically from meetings, interviews and the outcome log, or typed), and an
     outcome log (follow-up meetings, NDA, MOU, PoC, investment, contract).
-  * **Reports**: a proposal with a quote (line items, VAT, totals), an interim report and a final report. Every
+  * **Reports**: a proposal, a quote (견적서), an interim report and a final report (결과보고서). Every
     section starts filled from the program data and keeps following it until someone edits that section.
     Each section can be refilled from the data or drafted by AI, then edited freely. **Download 한글 file** gives
-    a .hwpx in the usual Korean government report layout (title band, numbered section boxes, □ and - bullets,
-    ruled tables, page numbers). It opens in 한글 2014 or later; if the client wants .hwp, open it in 한글 and
-    use Save As. **Preview pages** shows an approximate layout in the browser.
+    a .hwpx (title band, numbered sections, □ and - bullets, ruled tables, page numbers). It opens in 한글 2014
+    or later, and HWPX is now the standard format for Korean public offices, so it can be submitted as it is.
+    **Preview pages** shows an approximate layout in the browser.
+    * **결과보고서** follows the layout government offices ask for: a cover, a letter of submission (제출문 to the
+      office, signed by our company), a table of contents (한글 fills the page numbers when it opens the file),
+      then Ⅰ 사업 개요, Ⅱ 추진 경과, Ⅲ 사업 성과, Ⅳ 참가기업별 성과, Ⅴ 예산 집행 현황 (budget from the quote, spent per
+      item typed in the report), Ⅵ 문제점 및 개선방안, Ⅶ 향후 계획, and attachments (참가기업 현황, 비즈매칭 실적,
+      사진). Page numbers start at 1 on the first body page. Text is 개조식 and only says what the data says;
+      ※ lines mark what a person has to write.
+    * **견적서**: drop the official letter (공문: PDF, .hwp, .hwpx, .docx or pasted text) and the recipient
+      (…원장), project, period, budget, reply date and tasks are read from it (no AI: 공문 follow one layout). The
+      tasks become items; **Spread the rest of the budget** fills empty prices as a first draft. The download is
+      a standard 견적서: supplier box (등록번호, 상호, 대표자 (인), 주소, 업태·종목), 일금 …원정, items with 공급가액,
+      부가세 and 합계, and conditions. **Our company** holds the supplier details once for the whole team.
+    * **New program** can also start from a 공문: the name, client and dates fill in, and the budget, tasks and
+      quote come along.
 
 Everything is saved as you type. In the team workspace programs are shared (table `bm_docs`); when two people
 change the same program at the same moment, both changes are kept unless they touched the same field, in which
@@ -78,6 +91,10 @@ else is white space and a grey scale for text and borders. Colour is only used w
 done, orange for soon, red for late or no-show. 한글 reports use the matching navy (`#152C5B`). Text is set in
 Pretendard, served with the app (`static/fonts`, SIL Open Font License) so Korean looks the same on every computer.
 All of it lives in `.streamlit/config.toml` under `[theme]`.
+
+Speed: the company list and profile rerun on their own, a program draws only its open tab, logos are files the
+browser keeps, and nothing greys out while the page updates (a thin line at the top shows anything slower than half
+a second). Buttons press in when clicked and lean a few pixels toward the mouse (off for reduced motion and touch).
 
 ## Companies and business matching
 
