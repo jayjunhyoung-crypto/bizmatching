@@ -3135,9 +3135,21 @@ def dir_set(kind: str, df: pd.DataFrame) -> None:
 
 
 def dir_doc(kind: str) -> str:
-    df = ss().dir_df[kind]
-    return json.dumps({"fields": ss().dir_extra.get(kind, []), "rows": df.to_dict("records")},
-                      sort_keys=True, ensure_ascii=False)
+    """The list as saved text. Kept while the table is the same object: every change makes a new table (nothing
+    edits one in place), so the same object always means the same text."""
+    df, extra = ss().dir_df[kind], tuple(ss().dir_extra.get(kind, []))
+    memo = ss().setdefault("_dir_doc_memo", {})
+    hit = memo.get(kind)
+    if hit and hit[0] is df and hit[1] == extra:
+        return hit[2]
+    doc = json.dumps({"fields": list(extra), "rows": df.to_dict("records")}, sort_keys=True, ensure_ascii=False)
+    memo[kind] = (df, extra, doc, hashlib.sha1(doc.encode()).hexdigest())
+    return doc
+
+
+def dir_doc_sha(kind: str) -> str:
+    dir_doc(kind)
+    return ss()["_dir_doc_memo"][kind][3]
 
 
 def init_dir() -> None:
@@ -3154,9 +3166,8 @@ def init_dir() -> None:
 
 def dir_mark_saved(kind: str) -> None:
     """What is on screen now is what the team workspace has: the starting point for the next merge."""
-    doc = dir_doc(kind)
-    ss().dir_saved[kind] = hashlib.sha1(doc.encode()).hexdigest()
-    ss().setdefault("dir_basedoc", {})[kind] = doc
+    ss().dir_saved[kind] = dir_doc_sha(kind)
+    ss().setdefault("dir_basedoc", {})[kind] = dir_doc(kind)
 
 
 def dir_merge(base: dict, mine: dict, theirs: dict) -> tuple[dict, list[str]]:
@@ -3183,19 +3194,26 @@ def dir_load_doc(kind: str, doc: dict) -> None:
 
 
 def dir_pull(force: bool = False) -> None:
-    """Team workspace: load the shared directory when someone else saved a newer one."""
+    """Team workspace: load the shared directory when someone else saved a newer one. Asked for many times in a
+    run, done once (the store keeps reads for a few seconds anyway)."""
     S = store()
     if not S:
         return
     init_dir()
-    force = force or viewer()   # a viewer has nothing of their own to keep
+    if not force and ss().get("_pulled") == ss().get("_run"):
+        return
+    ss()["_pulled"] = ss().get("_run")
     if force:
         S.forget()
+    ro = viewer()   # a viewer has nothing of their own to keep
     for kind in DIR_FIELDS:
         v = S.dir_version(kind)
-        unsaved = hashlib.sha1(dir_doc(kind).encode()).hexdigest() != ss().dir_saved.get(kind)
-        if v > ss().dir_version.get(kind, 0) and (force or not unsaved):
-            row = S.get_dir(kind)
+        if v <= ss().dir_version.get(kind, 0):
+            continue
+        if not (force or ro) and dir_doc_sha(kind) != ss().dir_saved.get(kind):
+            continue   # unsaved edits here: dir_autosave merges them onto the newer list
+        row = S.get_dir(kind)
+        if row:
             dir_load_doc(kind, json.loads(row["data"]))
             ss().dir_version[kind] = row["version"]
             dir_mark_saved(kind)
@@ -3208,9 +3226,9 @@ def dir_autosave() -> None:
     for kind in DIR_FIELDS:
         clash, who = [], ""
         for _ in range(4):   # a teammate saved first: merge onto theirs and try again
-            doc = dir_doc(kind)
-            if hashlib.sha1(doc.encode()).hexdigest() == ss().dir_saved.get(kind):
+            if dir_doc_sha(kind) == ss().dir_saved.get(kind):
                 break
+            doc = dir_doc(kind)
             v = S.save_dir(kind, doc, ss().dir_version.get(kind, 0), me())
             if v:
                 ss().dir_version[kind] = v
@@ -3479,13 +3497,14 @@ def cb_dir_field(kind: str, action: str):
 
 def dir_excel():
     """Both lists as one workbook, built when the download is clicked (on another thread: the data is taken now)."""
-    sheets = [(title, [(c, dir_label(c)) for c in dir_cols(kind)], ss().dir_df[kind].to_dict("records"))
+    sheets = [(title, [(c, dir_label(c)) for c in dir_cols(kind)], ss().dir_df[kind])
               for kind, title in (("startup", "Startups"), ("partner", "Partners"))]
 
     def make() -> bytes:
         wb = Workbook()
         wb.remove(wb.active)
-        for title, cols, rows in sheets:
+        for title, cols, df in sheets:
+            rows = df.to_dict("records")
             ws = wb.create_sheet(title)
             for j, (c, label) in enumerate(cols, 1):
                 cell = ws.cell(1, j, label)
@@ -3682,9 +3701,17 @@ def event_choices() -> list:
 
 
 def dir_rows(kind: str) -> list[dict]:
+    """The list as records for other pages (read only). Made once per table object."""
     init_dir()
     dir_pull()
-    return ss().dir_df[kind].to_dict("records")
+    df = ss().dir_df[kind]
+    memo = ss().setdefault("_dir_rows_memo", {})
+    hit = memo.get(kind)
+    if hit and hit[0] is df:
+        return hit[1]
+    rows = df.to_dict("records")
+    memo[kind] = (df, rows)
+    return rows
 
 
 def dir_update(kind: str, name: str, fields: dict) -> None:
@@ -4100,29 +4127,45 @@ def _logo_cache() -> dict:
     return {}
 
 
+STATIC_CACHE = Path(__file__).parent / "static" / "cache"
+
+
+def static_url(data: bytes, ext: str) -> str:
+    """A picture as a file served with the app, named by its content. The browser fetches it once and keeps it,
+    instead of the picture travelling as text inside every page update."""
+    name = f"{hashlib.sha1(data).hexdigest()[:24]}.{ext}"
+    path = STATIC_CACHE / name
+    if not path.exists():
+        STATIC_CACHE.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(name + f".{uuid.uuid4().hex[:6]}.tmp")
+        tmp.write_bytes(data)
+        tmp.replace(path)
+    return f"app/static/cache/{name}"
+
+
 def _logo_fetch(url: str) -> str:
     """A logo picture from its address, fetched by the server (sites often refuse pictures shown straight from
-    another page), made at most 240 px wide, as a data URL; '' when it cannot be had."""
-    import base64
+    another page), made at most 240 px wide, as a served file; '' when it cannot be had."""
     import urllib.request
     from PIL import Image
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (Cohort)", "Accept": "image/*"})
     raw = urllib.request.urlopen(req, timeout=5).read(4_000_000)
     im = Image.open(io.BytesIO(raw))
-    im = im.convert("RGBA") if im.mode not in ("RGBA", "LA") else im.convert("RGBA")
+    im = im.convert("RGBA")
     im.thumbnail((240, 240))
     buf = io.BytesIO()
-    im.save(buf, "PNG", optimize=True)
-    return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
+    im.save(buf, "PNG")
+    return static_url(buf.getvalue(), "png")
 
 
 def logos_for(urls) -> dict:
-    """url -> data URL for every logo asked for, fetched side by side the first time; a failed one is tried
-    again after an hour."""
+    """url -> served picture for every logo asked for, fetched side by side the first time; a failed one is tried
+    again after an hour (and one whose file went missing, after a restart, at once)."""
     cache = _logo_cache()
     now = _time.time()
     todo = [u for u in dict.fromkeys(u for u in urls if u and u.startswith("http"))
-            if u not in cache or (not cache[u][1] and now - cache[u][0] > 3600)]
+            if u not in cache or (not cache[u][1] and now - cache[u][0] > 3600)
+            or (cache[u][1].startswith("app/static/") and not (STATIC_CACHE / cache[u][1].rsplit("/", 1)[-1]).exists())]
     if todo:
         from concurrent.futures import ThreadPoolExecutor
 
@@ -4704,6 +4747,48 @@ def dir_table(kind: str, base: pd.DataFrame, view: pd.DataFrame, filtered: bool)
     dir_note_renames(kind, before, s.dir_df[kind])
 
 
+def dir_filter(kind: str) -> tuple[pd.DataFrame, bool]:
+    """The list as narrowed by the search box, the field picker and the stage pills (read from their state, so
+    the list part of the page can rerun on its own)."""
+    s = ss()
+    view = s.dir_base[kind]
+    tag_col, pcol = ("Tags", "Stage") if kind == "startup" else ("Prefers", "Type")
+    ql = str(s.get(f"dir_q_{kind}") or "").strip().lower()
+    picked = list(s.get(f"dir_stage_{kind}") or [])
+    tags = list(s.get(f"dir_tag_{kind}") or [])
+    if ql:
+        view = view[pd.Series([any(ql in str(v).lower() for v in r) for r in view.itertuples(index=False)],
+                              index=view.index, dtype=bool)]
+    if picked:
+        view = view[view[pcol].isin(picked)]
+    if tags:
+        want = {t.lower() for t in tags}
+        view = view[view[tag_col].map(lambda v: bool(want & {t.lower() for t in company.tags_of(v)}))]
+    return view, bool(ql or picked or tags)
+
+
+@st.fragment
+def dir_browse(kind: str) -> None:
+    """The list and the open profile. A click on a company, a profile tab or a typed field reruns only this part
+    of the page, so it answers at once; the rest of the page waits for the next full run."""
+    full = ss().pop("_browse_full", False)
+    pf_capture()   # what was typed into a profile box since the last run
+    view, filtered = dir_filter(kind)
+    if view.empty:
+        if not full:
+            st.rerun()   # the page shows its "nothing matches" box
+        return
+    left, right = st.columns([5, 7], gap="medium")
+    if filtered:
+        left.caption(T("dir_filtered", n=len(view), t=len(ss().dir_base[kind])))
+    rid = dir_list(kind, view, left)
+    dir_profile_panel(kind, rid, right)
+    if ss().pop("pf_dirty", False):
+        dir_autosave()
+    if not full and (ss().get("dir_renames") or ss().get("flash")):
+        st.rerun()   # the whole page: programs follow a rename, and a message shows at the top
+
+
 def companies_page():
     s = ss()
     init_dir()
@@ -4776,17 +4861,7 @@ def companies_page():
                                             f"{pcount.get(o, 0)}")
 
     st.space("small")   # room for the list's toolbar, which shows above it on hover
-    view = base
-    ql = (q or "").strip().lower()
-    if ql:
-        view = view[pd.Series([any(ql in str(v).lower() for v in r) for r in view.itertuples(index=False)],
-                              index=view.index, dtype=bool)]
-    if picked:
-        view = view[view[pcol].isin(picked)]
-    if tags:
-        want = {t.lower() for t in tags}
-        view = view[view[tag_col].map(lambda v: bool(want & {t.lower() for t in company.tags_of(v)}))]
-    filtered = bool(ql or picked or tags)
+    view, filtered = dir_filter(kind)
 
     with export_box:
         st.markdown(f"**{T('dir_export')}**")
@@ -4800,8 +4875,11 @@ def companies_page():
             title = st.text_input(T("dir_booklet_title"), key="dir_bk_title",
                                   placeholder=docgen.tr("booklet", lang()))
             contacts = st.checkbox(T("dir_booklet_contacts"), key="dir_bk_contacts")
-            md = dir_booklet_md(view.to_dict("records"), title, contacts)
-            st.download_button(T("dir_booklet"), programs.deferred_hwpx(md),
+            lg_, rows_ = lang(), view
+
+            def booklet_md(rows_=rows_, title=title, contacts=contacts, lg_=lg_) -> str:
+                return docgen.company_booklet(rows_.to_dict("records"), lg_, title, contacts=contacts)
+            st.download_button(T("dir_booklet"), programs.deferred_hwpx(booklet_md),
                                programs.fname(title or docgen.tr("booklet", lang())), mime=programs.HWPX_MIME,
                                icon=":material/description:", on_click="ignore", key="dir_bk_dl",
                                disabled=view.empty)
@@ -4820,11 +4898,8 @@ def companies_page():
             st.button(T("dir_clear"), key=f"dir_clr_{kind}", icon=":material/filter_alt_off:", on_click=cb_dir_clear,
                       args=(kind,))
     else:
-        left, right = st.columns([5, 7], gap="medium")
-        if filtered:
-            left.caption(T("dir_filtered", n=len(view), t=len(base)))
-        rid = dir_list(kind, view, left)
-        dir_profile_panel(kind, rid, right)
+        s["_browse_full"] = True
+        dir_browse(kind)
     if s.get("dir_renames"):
         dir_apply_renames()
         st.rerun()   # show the note
@@ -4903,10 +4978,101 @@ def local_backup_save() -> None:
     LOCAL(key="bm_local", data={"key": "bizmatch-v1", "save": save}, default=None)
 
 
+# ---------------------------------------------------------------------------------- feel: type, press, magnet
+# The whole app shares one feel: Pretendard set a touch tighter, numbers that line up, buttons that answer the
+# moment they are pressed, a page that never greys out while it updates (a thin line at the top shows work
+# taking longer than half a second), and a magnetic pull on buttons that follows the mouse a few pixels and
+# springs back. Motion is off for anyone who asked their computer for less, and on touch screens.
+FX_CSS = """<style>
+.stApp{letter-spacing:-0.01em;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;
+  text-rendering:optimizeLegibility}
+.stApp h1,.stApp h2,.stApp h3,.stApp h4{letter-spacing:-0.025em}
+.stApp [data-testid="stMarkdownContainer"] p,.stApp [data-testid="stMarkdownContainer"] li{line-height:1.6}
+.stApp [data-testid="stCaptionContainer"]{color:#6B7684}
+[data-testid="stMetricValue"],.dl-num,.stApp table td,.stApp [data-testid="stDataFrame"]{font-variant-numeric:tabular-nums}
+/* buttons: quick colour changes, a press you can feel, a magnetic offset fed by the script below */
+.stApp button{transition:background-color .15s ease,border-color .15s ease,color .15s ease,box-shadow .2s ease,
+  transform .5s cubic-bezier(.22,1,.36,1)}
+.stApp button:not(:disabled){transform:translate3d(var(--mx,0px),var(--my,0px),0) scale(var(--ps,1))}
+.stApp button:not(:disabled):active{--ps:.97;transition-duration:.15s,.15s,.15s,.2s,.08s}
+.stApp button.cfx-on{transition:background-color .15s ease,border-color .15s ease,color .15s ease,box-shadow .2s ease,
+  transform .2s cubic-bezier(.22,1,.36,1)}
+.stApp button.cfx-on>*{transform:translate3d(var(--lx,0px),var(--ly,0px),0);transition:transform .2s cubic-bezier(.22,1,.36,1)}
+.stApp button>*{transition:transform .5s cubic-bezier(.22,1,.36,1)}
+.stApp button[kind="primary"]:not(:disabled):hover{box-shadow:0 6px 18px -8px rgba(43,101,217,.55)}
+.stApp button[kind="secondary"]:not(:disabled):hover{box-shadow:0 4px 14px -8px rgba(25,31,40,.22)}
+[data-testid="stTopNavLink"]{transition:background-color .15s ease,transform .08s ease}
+[data-testid="stTopNavLink"]:active{transform:scale(.97)}
+/* the page keeps its look while it updates */
+.stApp [data-stale="true"]{opacity:1 !important;transition:none !important;filter:none !important}
+[data-testid="stStatusWidget"]:has([data-testid="stStatusWidgetRunningIcon"]){visibility:hidden}
+body:has([data-testid="stStatusWidgetRunningIcon"]) .stApp::after{content:"";position:fixed;left:0;top:0;height:2px;
+  width:100%;z-index:1000002;pointer-events:none;
+  background:linear-gradient(90deg,rgba(43,101,217,0) 0%,#2B65D9 45%,#7AA6F5 55%,rgba(43,101,217,0) 100%);
+  background-size:40% 100%;background-repeat:no-repeat;animation:cfx-load 1.05s cubic-bezier(.45,0,.25,1) infinite}
+@keyframes cfx-load{0%{background-position:-40% 0}100%{background-position:140% 0}}
+.st-key-cfx{display:none !important}
+@media (prefers-reduced-motion: reduce){.stApp *{transition:none !important;animation:none !important}
+  .stApp button:not(:disabled){transform:none !important}}
+</style>"""
+
+FX_JS = """<script>
+(() => {
+  if (window.__cohortFx) return;
+  window.__cohortFx = true;
+  if (!matchMedia('(pointer: fine)').matches || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const SEL = 'button[kind="primary"],button[kind="secondary"],[data-testid="stMenuButtonButton"]';
+  const PULL = 3.2, DEPTH = 1.4;          // px the button moves at the edge, and how much further its label goes
+  let on = null, raf = 0, x = 0, y = 0;
+  const pick = (el) => {
+    const b = el && el.closest ? el.closest(SEL) : null;
+    if (!b || b.disabled || b.closest('[class*="st-key-dlb_"],[data-testid="stButtonGroup"],[data-testid="stDataFrame"]'))
+      return null;
+    return b;
+  };
+  const rest = (b) => {
+    b.classList.remove('cfx-on');
+    for (const k of ['--mx', '--my', '--lx', '--ly']) b.style.removeProperty(k);
+  };
+  const frame = () => {
+    raf = 0;
+    if (!on || !on.isConnected) { on = null; return; }
+    const r = on.getBoundingClientRect();
+    const dx = Math.max(-1, Math.min(1, (x - (r.left + r.width / 2)) / (r.width / 2)));
+    const dy = Math.max(-1, Math.min(1, (y - (r.top + r.height / 2)) / (r.height / 2)));
+    const ease = (v) => Math.sign(v) * (1 - Math.pow(1 - Math.abs(v), 2));   // strong near the edge, calm at the centre
+    on.style.setProperty('--mx', (ease(dx) * PULL).toFixed(2) + 'px');
+    on.style.setProperty('--my', (ease(dy) * PULL * 0.55).toFixed(2) + 'px');
+    on.style.setProperty('--lx', (ease(dx) * DEPTH).toFixed(2) + 'px');
+    on.style.setProperty('--ly', (ease(dy) * DEPTH * 0.55).toFixed(2) + 'px');
+  };
+  document.addEventListener('pointermove', (e) => {
+    if (e.pointerType && e.pointerType !== 'mouse') return;
+    const b = pick(e.target);
+    if (b !== on) { if (on) rest(on); on = b; if (b) b.classList.add('cfx-on'); }
+    if (!on) return;
+    x = e.clientX; y = e.clientY;
+    if (!raf) raf = requestAnimationFrame(frame);
+  }, { passive: true });
+  const off = () => { if (on) { rest(on); on = null; } };
+  document.addEventListener('pointerleave', off, { passive: true });
+  window.addEventListener('blur', off);
+  document.addEventListener('scroll', off, { passive: true, capture: true });
+})();
+</script>"""
+
+
+def fx() -> None:
+    st.html(FX_CSS)
+    with st.container(key="cfx"):
+        st.html(FX_JS, unsafe_allow_javascript=True)
+
+
 def main():
     programs.begin_run()   # first, before anything is drawn: keeps what was typed right before a click that leaves the page
     pf_capture()           # the same for company profiles
     st.set_page_config(page_title=APP_TITLE, page_icon=str(BRAND / "mark.png"), layout="wide")
+    ss()["_run"] = ss().get("_run", 0) + 1   # dir_pull and friends do their work once per run
     keep_widget_state()
     if "lang" not in ss():   # English, unless the link says ?lang=ko
         q = st.query_params.get("lang")
@@ -4917,6 +5083,7 @@ def main():
     st.logo(str(BRAND / "logo.png"), size="large")
     st.markdown("<style>[data-testid='stMainBlockContainer'],.block-container{max-width:100%;"
                 "padding-left:2rem;padding-right:2rem;padding-top:4.75rem}</style>", unsafe_allow_html=True)
+    fx()
     ss()["_viewer"] = False   # the sign-in boxes are never greyed out
     ready = gate_ready()
     programs.API.update(store=store, me=me, norm=norm, viewer=viewer, dir_rows=dir_rows, dir_name=dir_display_name,
@@ -4975,11 +5142,19 @@ DOC_KINDS = ("program", "intake", "report")
 
 
 def backup_maker():
-    """The full backup, built when the download is clicked (on another thread: everything it needs is taken now)."""
-    base, S = project_json(), store()
+    """The full backup, built when the download is clicked. That runs on another thread, so what it needs is
+    taken now, as references (the tables are never changed in place, so they stay as they are)."""
+    base, S = project_dict(), store()
+    dfs = {k: (ss().dir_df[k], list(ss().dir_extra.get(k, []))) for k in DIR_FIELDS} if "dir_df" in ss() else {}
+    local_docs = ss().get("local_docs")
 
     def make() -> bytes:
-        d = json.loads(base)
+        d = json.loads(json.dumps(base, default=str))
+        if dfs:
+            d["directory"] = {k: json.loads(json.dumps({"fields": f, "rows": df.to_dict("records")}, default=str))
+                              for k, (df, f) in dfs.items()}
+        if local_docs:
+            d["program_docs"] = local_docs
         if S:   # team workspace: the directory and the program documents live in the database
             for kind in DIR_FIELDS:
                 try:
@@ -5010,8 +5185,6 @@ def backup_maker():
 def data_popover():
     team = bool(store())
     down = not team and bool(_secret("database", "url"))
-    if team:
-        dir_pull()
     with st.popover(T("data_btn"), icon=":material/cloud_done:" if team else ":material/cloud_off:" if down
                     else ":material/save:", type="tertiary"):
         if down:

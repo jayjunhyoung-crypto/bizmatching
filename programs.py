@@ -1130,7 +1130,6 @@ def hub():
     progs = docs.list("program", with_data=True)
     h1, h2 = st.columns([4, 1], vertical_alignment="center")
     h1.subheader(T("programs"), anchor=False)
-    h1.caption(T("programs_cap"))
     with h2.container(horizontal=True, horizontal_alignment="right"):
         with st.popover(T("new_program"), type="primary", icon=":material/add:"):
             new_program_form()
@@ -1221,18 +1220,13 @@ def program_view(pid: str):
     tabs = st.tabs(labels, key=tkey, on_change="rerun", default=first[pid])
     if ss().get(tkey) in labels:
         mem[pid] = ss()[tkey]
-    with tabs[0]:
-        tab_overview(pid, d)
-    with tabs[1]:
-        tab_stages(d, g)
-    with tabs[2]:
-        tab_startups(pid, d)
-    with tabs[3]:
-        tab_intake(pid, d, g)
-    with tabs[4]:
-        tab_kpi(pid, d, g)
-    with tabs[5]:
-        tab_report(pid, d, g)
+    parts = (lambda: tab_overview(pid, d), lambda: tab_stages(d, g), lambda: tab_startups(pid, d),
+             lambda: tab_intake(pid, d, g), lambda: tab_kpi(pid, d, g), lambda: tab_report(pid, d, g))
+    for tab, draw in zip(tabs, parts):
+        if tab.open is False:   # only the open tab is drawn: a click on another tab reruns anyway
+            continue
+        with tab:
+            draw()
     if ss().get("pg_w") is w and ss().get("pg_open"):
         w.save(d.get("name", ""))
 
@@ -1401,7 +1395,8 @@ def tab_startups(pid: str, d: dict):
     st.dataframe(pd.DataFrame(table), hide_index=True, width="stretch", placeholder="")
     bar = st.container(horizontal=True, vertical_alignment="center")
     title = f"{d.get('name') or ''} {docgen.tr('booklet', lang())}".strip()
-    bar.download_button(T("booklet_dl"), deferred_hwpx(docgen.company_booklet([s_["row"] for s_ in srows], lang(), title)),
+    rows_, lg_ = [s_["row"] for s_ in srows], lang()
+    bar.download_button(T("booklet_dl"), deferred_hwpx(lambda: docgen.company_booklet(rows_, lg_, title)),
                         fname(title), key=f"pg_bk_{pid}", mime=HWPX_MIME, icon=":material/description:",
                         on_click="ignore", help=T("booklet_help"))
     if API.get("pages", {}).get("companies"):
@@ -1468,8 +1463,6 @@ def tab_intake(pid: str, d: dict, g: int):
                 st.rerun()
             except Exception as e:  # noqa: BLE001
                 st.error(T("ai_fail", e=e))
-    else:
-        c1.caption(T("ik_ai_off"))
     md_one = docgen.intake_markdown(srow, r, d.get("questions") or [], lang())
     c2.download_button(T("ik_doc"), deferred_hwpx(md_one), fname(f"Intake_{pick}"), key=f"ik_{rg}_dl",
                        mime=HWPX_MIME, icon=":material/download:", on_click="ignore")
@@ -1504,10 +1497,11 @@ def tab_intake(pid: str, d: dict, g: int):
 HWPX_MIME = "application/hwp+zip"
 
 
-def deferred_hwpx(md: str, byline: str | None = None):
-    """The .hwpx file, made only when someone clicks download (it takes a moment to build)."""
+def deferred_hwpx(md, byline: str | None = None):
+    """The .hwpx file, made only when someone clicks download (it takes a moment to build). md is the Markdown,
+    or a function that writes it then (it runs on another thread: give it everything it needs)."""
     def make() -> bytes:
-        return docgen.to_hwpx(md, byline)[0]
+        return docgen.to_hwpx(md() if callable(md) else md, byline)[0]
     return make
 
 
@@ -1730,8 +1724,6 @@ def tab_report(pid: str, d: dict, g: int):
                 st.rerun()
             except Exception as e:  # noqa: BLE001
                 st.error(T("ai_fail", e=e))
-    else:
-        bar.caption(T("ik_ai_off"))
     st.caption(T("rp_help"))
     for k, name in titles:
         with st.expander(name, expanded=False):
