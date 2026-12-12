@@ -4135,11 +4135,15 @@ def static_url(data: bytes, ext: str) -> str:
     instead of the picture travelling as text inside every page update."""
     name = f"{hashlib.sha1(data).hexdigest()[:24]}.{ext}"
     path = STATIC_CACHE / name
-    if not path.exists():
-        STATIC_CACHE.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_name(name + f".{uuid.uuid4().hex[:6]}.tmp")
-        tmp.write_bytes(data)
-        tmp.replace(path)
+    try:
+        if not path.exists():
+            STATIC_CACHE.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_name(name + f".{uuid.uuid4().hex[:6]}.tmp")
+            tmp.write_bytes(data)
+            tmp.replace(path)
+    except OSError:   # a read-only disk: the picture travels as text, as before
+        import base64
+        return f"data:image/{'jpeg' if ext == 'jpg' else ext};base64," + base64.b64encode(data).decode()
     return f"app/static/cache/{name}"
 
 
