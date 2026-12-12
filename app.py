@@ -2280,6 +2280,12 @@ def install_view_only() -> None:
 TOP_CSS = """<style>
 .st-key-topbar{position:fixed;top:12px;right:64px;z-index:999991;width:auto !important}
 .st-key-topbar .stCaption p{margin:0}
+@media (max-width:640px){   /* phones: icons only, so the bar stays on one line beside the menu */
+  .st-key-topbar{right:50px;gap:4px !important}
+  .st-key-topbar [data-testid="stCaptionContainer"]{display:none}
+  .st-key-topbar button [data-testid="stMarkdownContainer"],.st-key-topbar button p{display:none}
+  .st-key-topbar button{padding-left:10px;padding-right:10px;min-width:0}
+}
 [data-testid="stToolbarActions"]{display:none}
 </style>"""
 
