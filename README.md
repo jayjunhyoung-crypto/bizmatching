@@ -69,6 +69,13 @@ Everything is saved as you type. In the team workspace programs are shared (tabl
 change the same program at the same moment, both changes are kept unless they touched the same field, in which
 case the first one stays and the second person sees a note.
 
+### Making documents outside the app
+
+`tools/cohort_docs.py` makes the same 한글 files from the command line, with the app's own code: `facts` reads a
+공문, `quote` writes a 견적서 from it (items can be given as JSON), `report` writes a program's 결과보고서 from one
+database export (`sql` prints the query; `--dump` writes the sections to edit and `--sections` puts the edited text
+back), and `render` turns a .hwpx into page pictures for a look (needs LibreOffice with H2Orestart).
+
 ### AI drafts (optional)
 
 AI drafts use the Claude API. Without a key the app works the same and the AI buttons are hidden. To turn them
